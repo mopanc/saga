@@ -183,7 +183,7 @@ In scope:
 
 - The `saga` binary and its source at `github.com/mopanc/saga`.
 - The MCP server (`saga mcp`) and tool implementations.
-- The Claude Code hook (`saga hook`).
+- The Claude Code hooks (`saga session`, `saga hook`, `saga guard`).
 - The sync subsystem (`saga sync`).
 
 Out of scope:
