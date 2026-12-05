@@ -110,3 +110,38 @@ func TestRulesForAction(t *testing.T) {
 		t.Errorf("Edit(*.ts) matching failed: %+v", edits)
 	}
 }
+
+func TestActionArgCandidates_fieldCases(t *testing.T) {
+	match := func(pattern, arg string) bool {
+		for _, c := range ActionArgCandidates(arg) {
+			if MatchTrigger(pattern, "Bash", c) {
+				return true
+			}
+		}
+		return false
+	}
+	cases := []struct {
+		pattern, arg string
+		want         bool
+	}{
+		// Writing text that mentions a commit is not committing.
+		{"Bash(*git commit*)", "cat > notes.md <<'EOF'\nnever run git commit yourself\nEOF", false},
+		{"Bash(*git commit*)", "cat <<-EOF > x\n\tgit commit -m y\n\tEOF\necho done", false},
+		// A chained commit is caught by a start-anchored pattern.
+		{"Bash(git commit*)", "cd repo && git commit -m msg", true},
+		{"Bash(git commit*)", "git add . ; git commit -m msg", true},
+		{"Bash(git push*)", "make test || git push", true},
+		// Plain cases keep working.
+		{"Bash(git commit*)", "git commit -m msg", true},
+		{"Bash(git commit*)", "git status", false},
+		// Separators inside quotes do not split.
+		{"Bash(git commit*)", `echo "a && git commit" > f`, false},
+		// The command after a heredoc is still seen.
+		{"Bash(git commit*)", "cat > m <<EOF\ntext\nEOF\ngit commit -F m", true},
+	}
+	for _, c := range cases {
+		if got := match(c.pattern, c.arg); got != c.want {
+			t.Errorf("%s on %q = %v, want %v", c.pattern, c.arg, got, c.want)
+		}
+	}
+}

@@ -107,7 +107,7 @@ func writeCurateMarkdown(w io.Writer, r *saga.CurateReport) {
 			if i == curateRowLimit {
 				break
 			}
-			fmt.Fprintf(w, "| %d | %d | %s | %s |\n", n.Injected30d, n.UpdatedDays, n.Scope, cell(n.Title))
+			fmt.Fprintf(w, "| %d | %d | %s | %s%s |\n", n.Injected30d, n.UpdatedDays, n.Scope, cell(n.Title), targetWarning(n))
 		}
 		more(len(r.StaleState))
 	}
@@ -135,7 +135,7 @@ func writeCurateMarkdown(w io.Writer, r *saga.CurateReport) {
 			}
 			var parts []string
 			for _, n := range g {
-				parts = append(parts, fmt.Sprintf("`%s` %s", n.Scope, cell(n.Title)))
+				parts = append(parts, fmt.Sprintf("`%s` %s%s", n.Scope, cell(n.Title), targetWarning(n)))
 			}
 			fmt.Fprintf(w, "- %s\n", strings.Join(parts, " / "))
 		}
@@ -155,13 +155,13 @@ func writeCurateMarkdown(w io.Writer, r *saga.CurateReport) {
 			if i == curateRowLimit {
 				break
 			}
-			fmt.Fprintf(w, "| %.0f%% | %s | %s |\n", n.ClaudeOverlap*100, n.Type, cell(n.Title))
+			fmt.Fprintf(w, "| %.0f%% | %s | %s%s |\n", n.ClaudeOverlap*100, n.Type, cell(n.Title), targetWarning(n))
 		}
 		more(len(r.InClaudeMD))
 	}
 
 	if section("Rules that could be delivered by saga guard",
-		"Policies with no `triggers` whose text names an action. With triggers, `saga guard` delivers the rule when the action happens, and it leaves the session catalogue. Suggestions only: confirm each against the rule.",
+		"Policies with no `triggers` whose title or synonyms name an action. With triggers, `saga guard` delivers the rule when the action happens, and it leaves the session catalogue. Suggestions only: confirm each against the rule.",
 		len(r.RuleTriggers)) {
 		fmt.Fprintln(w, "| Scope | Rule | Suggested triggers |")
 		fmt.Fprintln(w, "|---|---|---|")
@@ -181,7 +181,7 @@ func writeCurateMarkdown(w io.Writer, r *saga.CurateReport) {
 			if i == curateRowLimit {
 				break
 			}
-			fmt.Fprintf(w, "- `%s` %s (%s, %d days)\n", n.Scope, cell(n.Title), n.Type, n.UpdatedDays)
+			fmt.Fprintf(w, "- `%s` %s (%s, %d days)%s\n", n.Scope, cell(n.Title), n.Type, n.UpdatedDays, targetWarning(n))
 		}
 		more(len(r.NeverUsed))
 	}
@@ -212,6 +212,18 @@ func writeCurateMarkdown(w io.Writer, r *saga.CurateReport) {
 		fmt.Fprintln(w)
 	}
 
+	if section("Note files the index does not hold",
+		"Files in a layer that are not in the index, with the likely reason. Two files with the same title in one scope: the index keeps one, and the other appears when the first is archived. Proposal: merge or retitle.",
+		len(r.Unindexed)) {
+		for i, u := range r.Unindexed {
+			if i == curateRowLimit {
+				break
+			}
+			fmt.Fprintf(w, "- %s: %s\n", u.Path, u.Reason)
+		}
+		more(len(r.Unindexed))
+	}
+
 	in := r.Integrity
 	fmt.Fprintf(w, "## Index integrity\n\n")
 	fmt.Fprintf(w, "- Indexed notes whose file is gone: %d\n", len(in.MissingFiles))
@@ -226,6 +238,15 @@ func writeCurateMarkdown(w io.Writer, r *saga.CurateReport) {
 	if len(in.MissingFiles) > 0 {
 		fmt.Fprintln(w, "\nMissing files leave the index on the next `saga reindex`.")
 	}
+}
+
+// targetWarning flags a note other notes point at: archiving it leaves their
+// relation dangling.
+func targetWarning(n saga.CurateNote) string {
+	if len(n.TargetOf) == 0 {
+		return ""
+	}
+	return " (**target of " + cell(strings.Join(n.TargetOf, "; ")) + ": archiving it breaks that relation**)"
 }
 
 func joinCounts(m map[string]int) string {

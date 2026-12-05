@@ -95,7 +95,16 @@ func (r *Resolver) discoverProject(cwd string) (*Layer, error) {
 	for {
 		metaPath := filepath.Join(dir, ".saga", "meta.yml")
 		if _, err := os.Stat(metaPath); err == nil {
-			layer, err := loadLayer(filepath.Join(dir, ".saga"))
+			// Resolve symlinks so a layer reached through a link (a parent
+			// folder whose .saga points at the repo's) is indexed and written
+			// under one canonical path. Field store, 2026-12: six projects
+			// were linked this way, and the index held the same notes under
+			// two paths, which read as duplicates and as nested layers.
+			root := filepath.Join(dir, ".saga")
+			if real, err := filepath.EvalSymlinks(root); err == nil {
+				root = real
+			}
+			layer, err := loadLayer(root)
 			if err != nil {
 				return nil, err
 			}

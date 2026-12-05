@@ -204,7 +204,19 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 	}
 
 	if args.MinTermCoverage > 0 && len(candidates) > 0 {
-		terms := queryTerms(args.Query)
+		// Count only distinctive terms. Field data (2026-12): with every term
+		// counted, notes shared "corrigir", "sessão" or "outro" with almost
+		// any prompt, and the two-word rule filtered nothing.
+		terms, err := s.distinctiveTerms(queryTerms(args.Query))
+		if err != nil {
+			return nil, fmt.Errorf("term frequencies: %w", err)
+		}
+		// A long prompt with at most one distinctive word is conversation, not
+		// a lookup: one rare word shared with a note is how unrelated notes got
+		// in. Short prompts ("ICEYE?", "casa Braga") may rest on one word.
+		if len(terms) == 0 || (len(terms) < args.MinTermCoverage && len(queryTerms(args.Query)) > shortQueryTerms) {
+			return nil, nil
+		}
 		need := args.MinTermCoverage
 		if need > len(terms) {
 			need = len(terms)
@@ -267,6 +279,45 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 		}
 	}
 	return candidates, nil
+}
+
+// Distinctive-term thresholds: a term found in more than this share of notes
+// (and in more than minCommonDocs notes, so small stores are not starved)
+// says little about which note a prompt is about.
+const (
+	commonTermShare = 0.15
+	minCommonDocs   = 3
+	// shortQueryTerms: prompts with at most this many terms may be matched on
+	// a single distinctive one.
+	shortQueryTerms = 3
+)
+
+// distinctiveTerms keeps the terms that appear in few notes of the store.
+func (s *Service) distinctiveTerms(terms []string) ([]string, error) {
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM topic_index`).Scan(&total); err != nil {
+		return nil, err
+	}
+	limit := int(float64(total) * commonTermShare)
+	if limit < minCommonDocs {
+		limit = minCommonDocs
+	}
+	var out []string
+	for _, t := range terms {
+		var df int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM topic_fts WHERE topic_fts MATCH ?`, `"`+t+`"`).Scan(&df); err != nil {
+			return nil, err
+		}
+		// A term no note contains cannot single one out; a term in many notes
+		// says little about which.
+		if df > 0 && df <= limit {
+			out = append(out, t)
+		}
+	}
+	return out, nil
 }
 
 func hasScope(snips []TopicSnippet, scope string) bool {

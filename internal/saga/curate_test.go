@@ -63,7 +63,7 @@ func TestCurateReport(t *testing.T) {
 	if !hasID(rep.InClaudeMD, prefID) {
 		t.Errorf("preference repeated in CLAUDE.md not reported: %+v", titles(rep.InClaudeMD))
 	}
-	if len(rep.RuleTriggers) != 1 || !strings.Contains(strings.Join(rep.RuleTriggers[0].Suggested, ","), "Bash(git commit*)") {
+	if len(rep.RuleTriggers) != 1 || !strings.Contains(strings.Join(rep.RuleTriggers[0].Suggested, ","), "Bash(*git commit*)") {
 		t.Errorf("rule triggers = %+v, want only the commit rule (bodies are not searched)", rep.RuleTriggers)
 	}
 	if !hasID(rep.NeverUsed, unusedID) || hasID(rep.NeverUsed, staleID) {
@@ -134,4 +134,68 @@ func titles(l []CurateNote) []string {
 		out = append(out, n.Title)
 	}
 	return out
+}
+
+func TestStateTitleRe_ignoresTechnicalEstado(t *testing.T) {
+	for title, want := range map[string]bool{
+		"Qilo backend — handoff (2026-06-02/03)":                     true,
+		"Qilo — onde parámos a 2026-09-09":                           true,
+		"Qilo produção: estado a 2026-11-05 e por onde retomar":      true,
+		"Estado REAL de staging, verificado na máquina a 2026-09-01": true,
+		"estado-cockpit":             true,
+		"Sqale: estado (2026-11-27)": true,
+		"Qilo: decodePFrame localiza o byte de estado por varrimento":   false,
+		"Gateways socket.io: estado por socket e await pelo meio":       false,
+		"Qilo — Configurações da Organização: mapa de estados + design": false,
+		"qilo-device-status-endpoint-contrato-placa":                    false,
+		"depguard-distribution-status":                                  true,
+	} {
+		if got := stateTitleRe.MatchString(title); got != want {
+			t.Errorf("%q: state = %v, want %v", title, got, want)
+		}
+	}
+}
+
+func TestCurateReport_unindexedAndRelationTargets(t *testing.T) {
+	svc, db := setupServiceTest(t)
+	res, err := svc.TopicWrite(TopicWriteArgs{Name: "Same title", Scope: "personal", Body: "first", Mode: "create"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second file with the same scope and title, written behind the index.
+	twin := filepath.Join(filepath.Dir(res.Path), "same-title-copy.md")
+	if err := os.WriteFile(twin, []byte("---\nid: 01TWIN0000000000000000000\nscope: personal\ntype: topic\ntitle: Same title\n---\nsecond"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO topic_relation (source_id, op, target_id) VALUES (?, 'supersedes', 'gone-id')`, res.ID); err != nil {
+		t.Fatal(err)
+	}
+	target, err := svc.TopicWrite(TopicWriteArgs{Name: "Old rule", Scope: "personal", Body: "x", Mode: "create"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO topic_relation (source_id, op, target_id) VALUES (?, 'supersedes', ?)`, res.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := svc.CurateReport(CurateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, u := range rep.Unindexed {
+		if strings.HasSuffix(u.Path, "same-title-copy.md") && strings.HasPrefix(u.Reason, "same title as ") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("same-title twin not reported: %+v", rep.Unindexed)
+	}
+	targets, err := svc.relationTargets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := targets[target.ID]; len(got) != 1 || got[0] != "@supersedes from Same title" {
+		t.Errorf("target of = %v", got)
+	}
 }

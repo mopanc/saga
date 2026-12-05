@@ -10,8 +10,10 @@ import (
 
 func runReindex(args []string) error {
 	fs := flag.NewFlagSet("reindex", flag.ExitOnError)
+	all := fs.Bool("all", false, "reindex every project layer the index knows about, not only the one for the current directory")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "saga reindex — rebuild SQLite index from markdown in active layers (personal + auto-discovered project).")
+		fmt.Fprintln(os.Stderr, "saga reindex — rebuild SQLite index from markdown in active layers (personal + auto-discovered project). With --all, every project layer the index knows about.")
+		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -36,6 +38,29 @@ func runReindex(args []string) error {
 	layers, err := resolver.Resolve(cwd)
 	if err != nil {
 		return fmt.Errorf("resolve layers: %w", err)
+	}
+	if *all {
+		// A field clean-up needed eight runs, one per repository: reindex
+		// only ever saw the layer of the directory it ran in.
+		dirs, err := db.KnownProjectDirs()
+		if err != nil {
+			return fmt.Errorf("known layers: %w", err)
+		}
+		seen := map[string]bool{}
+		for _, l := range layers {
+			seen[l.RootPath] = true
+		}
+		for _, dir := range dirs {
+			found, err := resolver.Resolve(dir)
+			if err != nil || len(found) < 2 {
+				fmt.Fprintf(os.Stderr, "  skip %s: no project layer there any more\n", dir)
+				continue
+			}
+			if p := found[len(found)-1]; !seen[p.RootPath] {
+				seen[p.RootPath] = true
+				layers = append(layers, p)
+			}
+		}
 	}
 
 	totalIndexed, totalFailed := 0, 0

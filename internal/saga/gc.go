@@ -1,6 +1,11 @@
 package saga
 
-import "fmt"
+import (
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+)
 
 // OrphanGroup is the usage history of one topic id that is not currently in
 // topic_index.
@@ -68,4 +73,34 @@ func (db *DB) PruneOrphanedLembrancas(topicIDs []string) (int, error) {
 		total += int(n)
 	}
 	return total, nil
+}
+
+// KnownProjectDirs returns the directories that held a project layer's .saga
+// folder for some indexed note, so every known layer can be reindexed from
+// one place. Directories are derived from note paths and may no longer exist.
+func (db *DB) KnownProjectDirs() ([]string, error) {
+	rows, err := db.Query(`SELECT DISTINCT file_path FROM topic_index WHERE scope LIKE 'project:%'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	var out []string
+	sep := string(filepath.Separator)
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		i := strings.LastIndex(p, sep+".saga"+sep)
+		if i < 0 {
+			continue
+		}
+		if dir := p[:i]; !seen[dir] {
+			seen[dir] = true
+			out = append(out, dir)
+		}
+	}
+	sort.Strings(out)
+	return out, rows.Err()
 }
