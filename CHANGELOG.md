@@ -10,6 +10,8 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] — 2026-12-05
+
 Fixes from a field report on a 985-note store, where the hook spent ~2k tokens
 per prompt and delivered no topic content.
 
