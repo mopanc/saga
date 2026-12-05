@@ -10,6 +10,40 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.11] — 2026-12-05
+
+From the first `saga curate` clean-up on the 985-note field store.
+
+### Added
+- **`saga reindex --all`** reindexes every project layer the index knows
+  about. A clean-up across repositories needed one run per repository.
+- **`saga curate`** now lists note files the index does not hold, with the
+  reason (a second file with the same scope and title is skipped by the index
+  and surfaces when the first is archived), and flags notes that other notes
+  point at, since archiving them leaves a dangling `@supersedes`.
+
+### Fixed
+- **Symlinked project layers were indexed twice.** Six field projects reach
+  their repository's `.saga` through a symlink in the parent folder; the index
+  held the same notes under two paths. Layers now resolve to their real path.
+- **`saga guard` blocked commands that only wrote text.** A blocking rule on
+  commits stopped a command whose heredoc mentioned "git commit". Triggers now
+  ignore heredoc bodies and match each command of a chain (`&&`, `||`, `;`,
+  `|`), so `Bash(git commit*)` also catches `cd repo && git commit`.
+- **The two-word coverage filter filtered nothing.** Field notes share words
+  like "corrigir", "sessão" and "outro" with almost any prompt. Only
+  distinctive words count now: words in more than 15% of notes, words no note
+  contains, and generic request verbs do not. A long prompt with at most one
+  distinctive word gets no recall.
+- **`saga curate` took technical uses of "estado" for status notes** ("byte de
+  estado", "estado por socket"), and proposed archiving dated status notes that
+  were still being updated. Suggested triggers now open with `*`.
+
+### Known limits
+- The CLAUDE.md comparison is lexical: it misses a rule CLAUDE.md states in
+  other words, and can flag a note that shares vocabulary without the rule.
+  Treat it as a pointer to check, not a verdict.
+
 ## [1.0.0-rc.10] — 2026-12-05
 
 ### Added
