@@ -970,3 +970,52 @@ func TestQueryTerms(t *testing.T) {
 		t.Errorf("queryTerms = %v, want %v", got, want)
 	}
 }
+
+// TestService_Recall_coverageIgnoresCommonWords is the rc.10 field result:
+// notes shared "corrigir", "sessão" and "outro" with nearly every prompt, so
+// requiring two shared words filtered nothing. Only distinctive words count.
+func TestService_Recall_coverageIgnoresCommonWords(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	for i := 0; i < 40; i++ {
+		if _, err := svc.TopicWrite(TopicWriteArgs{
+			Name: fmt.Sprintf("work log %d", i), Scope: "personal", Mode: "create",
+			Body: "corrigir a sessão no outro ambiente",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := svc.TopicWrite(TopicWriteArgs{
+			Name: fmt.Sprintf("estado %d", i), Scope: "personal", Mode: "create",
+			Body: "corrigir a sessão; guardar o handbook no outro sítio",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := "faz o handbook de resposta para a sessão do outro pc corrigir isso"
+	got, err := svc.Recall(RecallArgs{Query: q, K: 3, MinTermCoverage: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("notes sharing one distinctive word (handbook) plus common ones came back: %v", got)
+	}
+
+	// Control: a note sharing two distinctive words is found.
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "handbook de resposta", Scope: "personal", Mode: "create",
+		Body: "Como escrever o handbook de resposta para o outro PC.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.Recall(RecallArgs{Query: q, K: 3, MinTermCoverage: 2})
+	if err != nil || len(got) != 1 || got[0].Title != "handbook de resposta" {
+		t.Errorf("control: %v %+v", err, got)
+	}
+
+	// A prompt made only of common words recalls nothing.
+	none, err := svc.Recall(RecallArgs{Query: "corrigir a sessão no outro", K: 3, MinTermCoverage: 2})
+	if err != nil || len(none) != 0 {
+		t.Errorf("all-common prompt: %v (%d results)", err, len(none))
+	}
+}

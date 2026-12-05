@@ -55,8 +55,10 @@ func sanitizeFTSQuery(input string) string {
 }
 
 // isStopword reports whether tok carries no topic: Portuguese and English
-// function words, plus the conversational filler that opens most prompts to a
-// coding agent ("ok chat vamos ver..."). Field data (2026-12): on the prompt
+// function words, the conversational filler that opens most prompts to a
+// coding agent ("ok chat vamos ver..."), and generic request verbs
+// ("corrigir", "resolver", "outro") that field notes share with almost any
+// prompt. Field data (2026-12): on the prompt
 // "ok chat vamos ver mais esta issue critica do backend" the three topics
 // recalled matched on the filler, and none was about the backend in question.
 //
@@ -139,6 +141,10 @@ var stopwords = func() map[string]struct{} {
 		preciso quero queres consegues acho achas agora depois antes ainda so
 		mais menos muito pouco tudo nada algo coisa coisas bem bom ok okay chat
 		siga certo pois ola obrigado fica ficou
+		corrigir resolver mudar alterar tentar olhar analisar explicar ajudar
+		rever continuar seguir voltar avancar mostrar dizer perceber entender
+		outro outra outros outras problema questao parte isso
+		fix check look help try change make show tell keep going another other
 		the an and or but of to in on at for with from by is are was were be been
 		it this that these those i you he she we they my your our can could would
 		should will do does did have has had please lets let just also what how
