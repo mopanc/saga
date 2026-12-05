@@ -6,12 +6,12 @@ import (
 )
 
 // DefaultRuleCatalogMaxTokens caps the always-on rule catalogue, delivered once
-// per session. Sized against a field store with 39 rules for one project: at
-// ~110 chars per entry (title plus maxRuleCatalogPhrases trigger phrases) they
-// fit in ~4.3k chars. Still far below the bodies (~2.8k tokens for those 39
-// even as a bare list with every synonym) — the catalogue carries pointers,
-// not content.
-const DefaultRuleCatalogMaxTokens = 1200
+// per session. The session block holds meta, rules and identity under the
+// hook output cap, and rules get first claim on it (see `saga session`):
+// ~6.4k chars here leaves identity whatever remains. Sized against a field
+// store with 39 rules for one project. Far below the bodies — the catalogue
+// carries pointers, not content.
+const DefaultRuleCatalogMaxTokens = 1600
 
 // maxRuleCatalogPhrases caps the trigger phrases listed per rule.
 const maxRuleCatalogPhrases = 4

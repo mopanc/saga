@@ -10,6 +10,26 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] — 2026-12-05
+
+Measured on the 985-note field store after installing rc.7.
+
+### Fixed
+- **The session block still hit the output cap.** rc.7 sized identity (1000
+  tokens) and rules (1200) independently; with meta they passed 8 KB and the
+  last rules were cut at every session start. Rules now get first claim and
+  identity takes what remains. Rule budget 1200 -> 1600 tokens.
+- **Conversational filler decided recall.** Query words were OR-ed, so "chat",
+  "vamos", "ver" and "esta" matched most of the store: "ok chat vamos ver mais
+  esta issue critica do backend" recalled three unrelated notes. Portuguese and
+  English stopwords and common filler are dropped from queries (MCP `recall`
+  too), case- and accent-insensitively.
+- **Notes from the project you are in had no advantage** over personal notes or
+  another project's notes sharing a word. They get a +1.5 score boost, enough to
+  win a close call (BM25 runs ~3 to ~13) but not to beat a clear winner.
+- **The hook paid for weak matches.** Recalled topics scoring under half the
+  best one are dropped.
+
 ## [1.0.0-rc.7] — 2026-12-05
 
 Fixes from a field report on a 985-note store, where the hook spent ~2k tokens
