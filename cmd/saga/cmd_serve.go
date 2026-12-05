@@ -99,6 +99,15 @@ func serveHandler(svc *saga.Service, port int) http.Handler {
 		related, err := svc.RelatedByText(show.Topic.ID, 5)
 		writeAPIJSON(w, noteView(show, related), err)
 	})
+	mux.HandleFunc("GET /api/brief", func(w http.ResponseWriter, r *http.Request) {
+		v, err := svc.ProjectBrief(r.URL.Query().Get("scope"), time.Now())
+		writeAPIJSON(w, v, err)
+	})
+	mux.HandleFunc("GET /api/theme", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		v, err := svc.ThemeNoteIDs(q.Get("scope"), q.Get("term"))
+		writeAPIJSON(w, v, err)
+	})
 	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		v, err := svc.SearchAll(q.Get("q"), q.Get("scope"), 20)

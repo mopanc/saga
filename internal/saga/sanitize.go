@@ -148,7 +148,7 @@ var stopwords = func() map[string]struct{} {
 		the an and or but of to in on at for with from by is are was were be been
 		it this that these those i you he she we they my your our can could would
 		should will do does did have has had please lets let just also what how
-		why when where which who yes
+		why when where which who yes after before during about into over under than then
 	`)
 	m := make(map[string]struct{}, len(words))
 	for _, w := range words {
