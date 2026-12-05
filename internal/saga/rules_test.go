@@ -182,3 +182,23 @@ func TestBuildRuleCatalog_excludesTriggeredRules(t *testing.T) {
 		t.Error("catalogue must account for the rules it deliberately omitted")
 	}
 }
+
+func TestBuildRuleCatalog_capsPhrasesPerRule(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	syn := []string{"p1", "p2", "p3", "p4", "p5", "p6"}
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "rule", Scope: "personal", Type: "policy", Body: "body", Synonyms: syn,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := svc.BuildRuleCatalog(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "applies to: p1, p2, p3, p4, …") {
+		t.Errorf("phrases not capped:\n%s", out)
+	}
+	if strings.Contains(out, "p5") {
+		t.Errorf("phrase beyond the cap rendered:\n%s", out)
+	}
+}

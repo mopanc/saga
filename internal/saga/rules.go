@@ -5,12 +5,16 @@ import (
 	"strings"
 )
 
-// DefaultRuleCatalogMaxTokens caps the always-on rule catalogue. Sized against
-// a real store: 11 policy notes render to ~2.4k chars (~610 tokens) including
-// the header, so 700 leaves headroom for a few more rules before any is
-// dropped. Deliberately far below what the bodies would cost (~6.3k tokens on
-// the personal layer alone) — the catalogue carries pointers, not content.
-const DefaultRuleCatalogMaxTokens = 700
+// DefaultRuleCatalogMaxTokens caps the always-on rule catalogue, delivered once
+// per session. Sized against a field store with 39 rules for one project: at
+// ~110 chars per entry (title plus maxRuleCatalogPhrases trigger phrases) they
+// fit in ~4.3k chars. Still far below the bodies (~2.8k tokens for those 39
+// even as a bare list with every synonym) — the catalogue carries pointers,
+// not content.
+const DefaultRuleCatalogMaxTokens = 1200
+
+// maxRuleCatalogPhrases caps the trigger phrases listed per rule.
+const maxRuleCatalogPhrases = 4
 
 // BuildRuleCatalog renders an always-on index of the `policy` notes in force
 // for the current working directory, across every active layer. Returns the
@@ -106,7 +110,14 @@ func (s *Service) BuildRuleCatalog(maxTokens int) (string, []string, error) {
 		var line strings.Builder
 		fmt.Fprintf(&line, "- **%s** `[%s]`", t.Title, t.Scope)
 		if len(t.Synonyms) > 0 {
-			fmt.Fprintf(&line, " — applies to: %s", strings.Join(t.Synonyms, ", "))
+			// A few phrases are enough to recognise when a rule applies; the
+			// full list cost so much that one store fitted 7 of its 39 rules.
+			phrases := t.Synonyms
+			more := ""
+			if len(phrases) > maxRuleCatalogPhrases {
+				phrases, more = phrases[:maxRuleCatalogPhrases], ", …"
+			}
+			fmt.Fprintf(&line, " — applies to: %s%s", strings.Join(phrases, ", "), more)
 		}
 		line.WriteString("\n")
 
