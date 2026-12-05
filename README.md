@@ -238,6 +238,7 @@ On conflict, `saga sync` stops with clear instructions: resolve manually, `git r
 | `saga mcp` | Run as MCP stdio server (invoked by AI clients, not directly) |
 | `saga rules` | List the `policy` notes in force for `cwd` (`--budget N` shows exactly what the session hook sends) |
 | `saga gc` | Report, and with a flag reclaim, lembrança history of topics no longer in the index |
+| `saga curate` | Read-only review of the store: stale status notes, oversized and duplicate notes, rules that could get `triggers`, notes that repeat CLAUDE.md, unused notes (`--format json`, `--claude-md`) |
 | `saga vault` | Assemble every layer into one directory for Obsidian |
 | `saga session` | `SessionStart` hook for Claude Code: identity and rules, once per session |
 | `saga hook` | `UserPromptSubmit` hook for Claude Code. Use `--prompt-only` together with `saga session` |
@@ -283,6 +284,7 @@ Topics longer than the per-snippet cap are truncated with a `[truncated — call
 - **Relations apply:** `@supersedes` hides the old note, `@refines` lifts the refinement, `@conflicts_with` is flagged on both sides.
 - **The prompt hook recalls topics, not identity or rules.** Profile, preference and policy notes arrive through `saga session` and `saga guard`, so the per-prompt budget goes to everything else. The MCP `recall` tool still returns every type.
 - **The project you are in always gets a seat.** When a note from the cwd's project matches the prompt but none ranks in the top 3, the last slot goes to the best project match.
+- **A recalled note must share at least two words with the prompt** (or every word of a one-word prompt). One shared word is how unrelated notes got in.
 - **The hook drops weak matches** scoring under half the best one, and skips recall for prompts under three words, background task notifications, relayed subagent reports, and pasted blocks.
 
 ### Per-write cap: `topic_write` body

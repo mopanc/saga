@@ -39,7 +39,24 @@ const (
 	// one, so a prompt one note answers well does not also pay for two
 	// loosely matching ones.
 	hookMinRelativeScore = 0.5
+
+	// hookMinTermCoverage: a recalled note must contain at least two distinct
+	// words of the prompt (or every word, for a one-word query). One shared
+	// word is how unrelated notes got in.
+	hookMinTermCoverage = 2
 )
+
+// hookRecallArgs is the recall the prompt hook runs, in both modes.
+func hookRecallArgs(query string) saga.RecallArgs {
+	return saga.RecallArgs{
+		Query:             query,
+		K:                 hookTopK,
+		MinRelativeScore:  hookMinRelativeScore,
+		ExcludeTypes:      hookExcludedTypes,
+		EnsureProjectNote: true,
+		MinTermCoverage:   hookMinTermCoverage,
+	}
+}
 
 // hookExcludedTypes are delivered by `saga session` (profile, preference,
 // policy) and `saga guard` (policy with triggers), so the prompt hook does not
@@ -120,10 +137,7 @@ func runHookInner(promptOnly bool) error {
 		if !recallable {
 			return nil
 		}
-		results, err := svc.Recall(saga.RecallArgs{
-			Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore,
-			ExcludeTypes: hookExcludedTypes, EnsureProjectNote: true,
-		})
+		results, err := svc.Recall(hookRecallArgs(query))
 		if err != nil {
 			return err
 		}
@@ -171,10 +185,7 @@ func runHookInner(promptOnly bool) error {
 	// Topic-relevance recall (existing F3.b path).
 	var results []saga.TopicSnippet
 	if recallable {
-		results, err = svc.Recall(saga.RecallArgs{
-			Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore,
-			ExcludeTypes: hookExcludedTypes, EnsureProjectNote: true,
-		})
+		results, err = svc.Recall(hookRecallArgs(query))
 		if err != nil {
 			return err
 		}

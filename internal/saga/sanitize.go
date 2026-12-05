@@ -1,8 +1,13 @@
 package saga
 
 import (
+	"os"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 // sanitizeFTSQuery converts arbitrary user input into a safe FTS5 MATCH
@@ -58,16 +63,69 @@ func sanitizeFTSQuery(input string) string {
 // Comparison is case- and accent-insensitive, as the FTS tokenizer is
 // (unicode61 remove_diacritics 2).
 func isStopword(tok string) bool {
-	_, ok := stopwords[foldAccents(strings.ToLower(tok))]
+	_, ok := stopwords[foldToken(tok)]
 	return ok
 }
 
-var accentFolder = strings.NewReplacer(
-	"á", "a", "à", "a", "â", "a", "ã", "a", "é", "e", "ê", "e", "í", "i",
-	"ó", "o", "ô", "o", "õ", "o", "ú", "u", "ü", "u", "ç", "c",
-)
+// foldToken lowercases s and strips diacritics, matching the FTS tokenizer
+// (unicode61 remove_diacritics 2), so "Sessão" and "sessao" compare equal.
+func foldToken(s string) string {
+	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	out, _, err := transform.String(t, strings.ToLower(s))
+	if err != nil {
+		return strings.ToLower(s)
+	}
+	return out
+}
 
-func foldAccents(s string) string { return accentFolder.Replace(s) }
+// splitTokens splits s on every rune that is not a letter or digit, as the
+// FTS tokenizer does.
+func splitTokens(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// queryTerms returns the distinct folded terms of a query that recall searches
+// on: what sanitizeFTSQuery keeps, folded.
+func queryTerms(input string) []string {
+	seen := map[string]bool{}
+	var terms []string
+	for _, tok := range splitTokens(input) {
+		switch strings.ToUpper(tok) {
+		case "AND", "OR", "NOT", "NEAR":
+			continue
+		}
+		if isStopword(tok) {
+			continue
+		}
+		f := foldToken(tok)
+		if !seen[f] {
+			seen[f] = true
+			terms = append(terms, f)
+		}
+	}
+	return terms
+}
+
+// termCoverage counts how many of terms appear as whole tokens in the note at
+// path (frontmatter included, so title and synonyms count). Returns 0 when the
+// file cannot be read.
+func termCoverage(terms []string, path string) int {
+	content, err := os.ReadFile(path) // #nosec G304 -- path is from saga's own topic_index DB
+	if err != nil {
+		return 0
+	}
+	present := map[string]bool{}
+	for _, tok := range splitTokens(string(content)) {
+		present[foldToken(tok)] = true
+	}
+	n := 0
+	for _, t := range terms {
+		if present[t] {
+			n++
+		}
+	}
+	return n
+}
 
 //nolint:misspell // Portuguese words, not English misspellings ("eles").
 var stopwords = func() map[string]struct{} {

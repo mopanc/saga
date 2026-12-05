@@ -10,6 +10,29 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.10] — 2026-12-05
+
+### Added
+- **`saga curate`**: a read-only review of the whole store, every layer the
+  index has seen. It reports dated status notes and handoffs that keep being
+  injected, notes over the size cap, duplicate titles (often the same note in a
+  personal and a project layer), identity and rule notes that repeat
+  `~/.claude/CLAUDE.md`, rules that name an action but have no `triggers` (with
+  suggested triggers so `saga guard` can deliver them), notes never used,
+  project layers split across or nested inside directories, and index entries
+  that no longer match the disk. `--format json` lists everything. It changes
+  nothing.
+
+### Fixed
+- **Weak matches still got through when every match was weak.** The relative
+  floor keeps them all, so a field prompt drew three unrelated notes on the word
+  "handbook" alone. The prompt hook now requires a note to contain at least two
+  distinct words of the prompt, or every word of a one-word prompt.
+- **The topic body cap counted bytes, not characters.** A note of 5000 accented
+  characters was refused as 10000 "chars". The cap is 8000 characters, as
+  documented.
+- Accent folding in queries strips every diacritic, not a hand-picked list.
+
 ## [1.0.0-rc.9] — 2026-12-05
 
 Measured on the 985-note field store after installing rc.8.
