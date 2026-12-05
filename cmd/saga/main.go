@@ -26,6 +26,7 @@ Commands:
   lembrancas       List recent recall events from the index
   gc               Report (and optionally reclaim) history of topics not in the index
   curate           Read-only review of the store: stale, oversized, duplicate, unused notes
+  serve            Browse your memory in a local web page: project timelines, notes, search
   rules            List the policy notes in force for the current directory
   vault            Assemble every layer into one directory for Obsidian
   conflicts        List @conflicts_with topic pairs in active layers
@@ -90,6 +91,8 @@ func dispatch(cmd string, args []string) error {
 		return runGC(args)
 	case "curate":
 		return runCurate(args)
+	case "serve":
+		return runServe(args)
 	case "rules":
 		return runRules(args)
 	case "vault":

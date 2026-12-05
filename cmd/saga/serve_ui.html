@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saga</title>
+<style>
+:root {
+  --paper: #f6f7f9; --sheet: #ffffff; --ink: #172033; --slate: #5a6478; --rule: #dce1e8; --wash: #eef1f5;
+  --decision: #1e6b52; --incident: #b4233c; --rule-c: #a8710a; --howto: #2f5fa8; --knowledge: #6e4c8e; --status: #7f8896; --identity: #9a4f7d;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #151b26; --sheet: #1b2230; --ink: #e8ecf2; --slate: #9aa4b6; --rule: #2a3344; --wash: #222b3a;
+    --decision: #6fc2a2; --incident: #f07f92; --rule-c: #e2b25a; --howto: #8db4ef; --knowledge: #c3a6e6; --status: #a3acba; --identity: #e3a4c9;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #151b26; --sheet: #1b2230; --ink: #e8ecf2; --slate: #9aa4b6; --rule: #2a3344; --wash: #222b3a;
+  --decision: #6fc2a2; --incident: #f07f92; --rule-c: #e2b25a; --howto: #8db4ef; --knowledge: #c3a6e6; --status: #a3acba; --identity: #e3a4c9;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--sans); display: grid; grid-template-columns: 248px 1fr; }
+a { color: inherit; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--howto); outline-offset: 2px; border-radius: 4px; }
+
+/* Rail */
+nav { border-right: 1px solid var(--rule); padding: 22px 0; height: 100vh; position: sticky; top: 0; overflow-y: auto; background: var(--sheet); }
+.mark { font: 600 22px/1 var(--serif); padding: 0 22px 20px; letter-spacing: .2px; }
+nav h2 { font: 500 13px/1 var(--sans); color: var(--slate); margin: 6px 22px 8px; }
+nav button { display: flex; width: 100%; justify-content: space-between; gap: 10px; text-align: left; background: none; border: 0; padding: 7px 22px; cursor: pointer; border-left: 3px solid transparent; }
+nav button:hover { background: var(--wash); }
+nav button[aria-current="true"] { border-left-color: var(--ink); background: var(--wash); font-weight: 600; }
+nav button span:last-child { color: var(--slate); font-variant-numeric: tabular-nums; font-size: 13px; }
+
+/* Main */
+main { min-width: 0; padding: 30px clamp(20px, 4vw, 56px) 80px; }
+.top { display: flex; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+.title { flex: 1; min-width: 280px; }
+h1 { font: 600 clamp(30px, 3.6vw, 44px)/1.05 var(--serif); margin: 0 0 8px; letter-spacing: -.3px; }
+.facts { color: var(--slate); margin: 0; }
+.search { position: relative; width: min(380px, 100%); }
+.search input { width: 100%; padding: 9px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); }
+.results { position: absolute; z-index: 5; top: 44px; left: 0; right: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 12px 32px rgba(23,32,51,.14); max-height: 60vh; overflow-y: auto; display: none; }
+.results.show { display: block; }
+.themes { margin: 18px 0 0; font-size: 15px; line-height: 2; }
+.themes b { font-weight: 500; color: var(--slate); margin-right: 6px; }
+.theme { background: none; border: 0; border-bottom: 1.5px solid var(--rule); padding: 0 1px; margin-right: 14px; cursor: pointer; }
+.theme small { color: var(--slate); margin-left: 3px; font-size: 12px; }
+.theme:hover, .theme[aria-pressed="true"] { border-bottom-color: var(--ink); }
+.theme[aria-pressed="true"] { font-weight: 600; }
+
+/* Brief */
+.brief { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 48px; margin-top: 30px; }
+.brief section { min-width: 0; }
+h3 { font: 600 19px/1.3 var(--serif); margin: 0 0 10px; }
+h3 small { font: 400 13px var(--sans); color: var(--slate); margin-left: 8px; }
+.now { background: var(--sheet); border: 1px solid var(--rule); border-left: 4px solid var(--status); border-radius: 0 10px 10px 0; padding: 14px 18px; margin-bottom: 26px; cursor: pointer; }
+.now p { font: 17px/1.6 var(--serif); margin: 6px 0 0; }
+.now .when { color: var(--slate); font-size: 13px; }
+.item { display: block; width: 100%; text-align: left; background: none; border: 0; border-left: 3px solid var(--k); padding: 6px 0 6px 12px; margin: 0 0 10px; cursor: pointer; }
+.item:hover .it { text-decoration: underline; text-underline-offset: 3px; }
+.it { font-weight: 600; }
+.ex { color: var(--slate); font-size: 14px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dt { color: var(--slate); font-size: 12.5px; font-variant-numeric: tabular-nums; margin-left: 6px; font-weight: 400; }
+.quiet { color: var(--slate); font-size: 14px; }
+
+/* Story ribbon: the one bold element */
+.story { margin-top: 40px; }
+.ribbon { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(96px, 1fr); gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+.month { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; display: flex; flex-direction: column; min-width: 0; }
+.bars { height: 120px; display: flex; flex-direction: column-reverse; border-bottom: 2px solid var(--ink); }
+.bars i { display: block; }
+.month .mn { font: 600 14px var(--sans); margin-top: 8px; }
+.month .mc { color: var(--slate); font-size: 12.5px; }
+.month .hl { font: 14px/1.35 var(--serif); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-right: 8px; }
+.month:hover .bars, .month[aria-pressed="true"] .bars { filter: saturate(1.4) brightness(.92); }
+.month[aria-pressed="true"] .mn { text-decoration: underline; text-underline-offset: 4px; }
+.month.empty .bars { border-bottom-style: dotted; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 14px 0 0; font-size: 13px; color: var(--slate); }
+.legend button { background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.legend button i { width: 10px; height: 10px; border-radius: 2px; background: var(--k); }
+.legend button[aria-pressed="false"] { opacity: .4; text-decoration: line-through; }
+
+/* Note list */
+.list { margin-top: 34px; }
+.list-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.clear { background: none; border: 1px solid var(--rule); border-radius: 6px; padding: 2px 10px; cursor: pointer; font-size: 13px; color: var(--slate); }
+.rows { margin-top: 8px; columns: 2 420px; column-gap: 48px; }
+.row { display: flex; gap: 10px; width: 100%; break-inside: avoid; text-align: left; background: none; border: 0; border-top: 1px solid var(--rule); padding: 8px 2px; cursor: pointer; align-items: baseline; }
+.row:hover { background: var(--wash); }
+.row .k { width: 9px; height: 9px; border-radius: 2px; background: var(--k); flex: none; transform: translateY(1px); }
+.row .rt { flex: 1; }
+.row .rd { color: var(--slate); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .use { color: var(--k); font-size: 12px; white-space: nowrap; }
+
+/* Reader */
+.reader { position: fixed; inset: 0 0 0 auto; width: min(720px, 100vw); background: var(--sheet); border-left: 1px solid var(--rule); box-shadow: -18px 0 40px rgba(23,32,51,.16); transform: translateX(102%); transition: transform .2s ease; display: flex; flex-direction: column; z-index: 10; }
+.reader.open { transform: none; }
+.rhead { padding: 22px 32px 14px; border-bottom: 1px solid var(--rule); border-top: 5px solid var(--k); }
+.rkind { color: var(--k); font-weight: 600; font-size: 13.5px; }
+.rhead h2 { font: 600 26px/1.2 var(--serif); margin: 6px 0 6px; }
+.rmeta { color: var(--slate); font-size: 13px; }
+.rnav { display: flex; gap: 8px; margin-top: 12px; }
+.rnav button { background: var(--wash); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
+.rbody { overflow-y: auto; padding: 20px 32px 40px; }
+.md { font: 17px/1.7 var(--serif); max-width: 66ch; }
+.md h4 { font: 600 15px var(--sans); margin: 22px 0 6px; }
+.md p { margin: 0 0 12px; }
+.md ul { margin: 0 0 12px; padding-left: 22px; }
+.md code { font: 13.5px var(--mono); background: var(--wash); padding: 1px 4px; border-radius: 4px; }
+.md pre { font: 13px/1.5 var(--mono); background: var(--wash); padding: 12px 14px; border-radius: 8px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md table { border-collapse: collapse; font: 14px/1.4 var(--sans); margin: 0 0 12px; }
+.md td { border: 1px solid var(--rule); padding: 4px 8px; vertical-align: top; }
+.md hr { border: 0; border-top: 1px solid var(--rule); margin: 18px 0; }
+.follow { margin-top: 26px; max-width: 66ch; }
+.follow h4 { font: 600 15px var(--sans); margin: 0 0 8px; }
+.empty-state { color: var(--slate); padding: 60px 0; font: 18px var(--serif); }
+@media (max-width: 900px) {
+  body { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); display: flex; flex-wrap: wrap; align-items: center; padding: 12px 16px; gap: 4px; }
+  .mark { padding: 0 12px 0 0; }
+  nav h2 { display: none; }
+  nav button { width: auto; padding: 4px 10px; border-left: 0; border-bottom: 2px solid transparent; }
+  nav button[aria-current="true"] { border-bottom-color: var(--ink); }
+  main { padding: 20px 16px 60px; }
+  .brief { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .reader { transition: none; } }
+</style>
+</head>
+<body>
+<nav aria-label="Projects">
+  <div class="mark">saga</div>
+  <h2>Projects</h2>
+  <div id="projects"></div>
+</nav>
+<main>
+  <div class="top">
+    <div class="title">
+      <h1 id="pname"></h1>
+      <p class="facts" id="facts"></p>
+    </div>
+    <div class="search">
+      <input type="search" id="q" placeholder="Search every project  ( / )" autocomplete="off" aria-label="Search your memory">
+      <div class="results" id="results"></div>
+    </div>
+  </div>
+  <div class="themes" id="themes"></div>
+  <div class="brief">
+    <section>
+      <div id="now"></div>
+      <h3>Decisions in force <small id="decCount"></small></h3>
+      <div id="decisions"></div>
+    </section>
+    <section>
+      <h3>Watch</h3>
+      <div id="watch"></div>
+      <h3 style="margin-top:22px">What the agent reaches for</h3>
+      <div id="used"></div>
+      <h3 style="margin-top:22px">Rules here</h3>
+      <div id="rules"></div>
+    </section>
+  </div>
+  <section class="story">
+    <h3>The story so far</h3>
+    <div class="ribbon" id="ribbon"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section class="list">
+    <div class="list-head"><h3 id="listTitle">All notes</h3><button class="clear" id="clear" hidden>Show all notes</button></div>
+    <div class="rows" id="rows"></div>
+  </section>
+</main>
+<aside class="reader" id="reader" aria-label="Note">
+  <div class="rhead">
+    <div class="rkind" id="rKind"></div>
+    <h2 id="rTitle"></h2>
+    <div class="rmeta" id="rMeta"></div>
+    <div class="rnav"><button id="prev">Earlier note</button><button id="next">Later note</button><button id="close">Close</button></div>
+  </div>
+  <div class="rbody"><div class="md" id="rBody"></div><div class="follow" id="rFollow"></div></div>
+</aside>
+<script>
+const KINDS = [
+  { key: "decision", label: "Decisions", one: "Decision", types: ["decision"] },
+  { key: "incident", label: "Incidents and investigations", one: "Incident or investigation", types: ["incident", "investigation"] },
+  { key: "status", label: "Status and handoffs", one: "Status or handoff", types: [] },
+  { key: "rule-c", label: "Rules", one: "Rule", types: ["policy", "convention"] },
+  { key: "howto", label: "How-to", one: "How-to", types: ["runbook", "workflow", "skill"] },
+  { key: "knowledge", label: "Knowledge", one: "Knowledge", types: ["topic", "fact", "observation", "hypothesis"] },
+  { key: "identity", label: "Identity", one: "Identity", types: ["profile", "preference"] },
+];
+const kindOf = n => n.status && !["policy", "convention", "decision"].includes(n.type) ? "status"
+  : (KINDS.find(k => k.types.includes(n.type)) || KINDS[5]).key;
+const kv = k => `var(--${k})`;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const mName = k => k ? `${MONTHS[+k.slice(5) - 1]} ${k.slice(0, 4)}` : "No date";
+const date = ms => ms ? new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "no date";
+const ago = ms => { if (!ms) return ""; const d = Math.round((Date.now() - ms) / 864e5); return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 45 ? `${d} days ago` : `${Math.round(d / 30)} months ago`; };
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+let scope = null, notes = [], byId = {}, filter = { month: null, theme: null, ids: null }, hidden = new Set(store.get("saga.hidden", [])), visibleOrder = [], current = null;
+
+async function api(p) { const r = await fetch(p); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; }
+
+function md(src) {
+  const out = [], L = esc(src).split("\n");
+  const inl = t => t.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  for (let i = 0; i < L.length;) {
+    const l = L[i];
+    if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; out.push(`<pre><code>${b.join("\n")}</code></pre>`); continue; }
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (/^#{1,6} /.test(l)) { out.push(`<h4>${inl(l.replace(/^#+ /, ""))}</h4>`); i++; continue; }
+    if (/^\s*[-*] /.test(l)) { const b = []; while (i < L.length && /^\s*[-*] /.test(L[i])) b.push(`<li>${inl(L[i++].replace(/^\s*[-*] /, ""))}</li>`); out.push(`<ul>${b.join("")}</ul>`); continue; }
+    if (/^\|/.test(l)) { const b = []; while (i < L.length && /^\|/.test(L[i])) { const r = L[i++]; if (/^\|[\s:|-]+\|$/.test(r)) continue; b.push("<tr>" + r.slice(1, -1).split("|").map(c => `<td>${inl(c.trim())}</td>`).join("") + "</tr>"); } out.push(`<table>${b.join("")}</table>`); continue; }
+    if (!l.trim()) { i++; continue; }
+    const p = []; while (i < L.length && L[i].trim() && !/^(#{1,6} |```|\s*[-*] |\||\s*---\s*$)/.test(L[i])) p.push(L[i++]);
+    out.push(`<p>${inl(p.join("<br>"))}</p>`);
+  }
+  return out.join("");
+}
+
+function item(n, withExcerpt, tail) {
+  const k = kindOf({ type: n.type, status: byId[n.id]?.status });
+  const right = tail !== undefined ? tail : (n.updated_at ? date(n.updated_at) : "");
+  return `<button class="item" data-id="${esc(n.id)}" style="--k:${kv(k)}"><span class="it">${esc(n.title)}</span>${right ? `<span class="dt">${esc(right)}</span>` : ""}${withExcerpt && n.excerpt ? `<span class="ex">${esc(n.excerpt)}</span>` : ""}</button>`;
+}
+
+async function loadProject(s) {
+  scope = s; store.set("saga.scope", s);
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", b.dataset.scope === s));
+  const [brief, tl] = await Promise.all([api(`/api/brief?scope=${encodeURIComponent(s)}`), api(`/api/timeline?scope=${encodeURIComponent(s)}`)]);
+  notes = tl || []; byId = Object.fromEntries(notes.map(n => [n.id, n]));
+  filter = { month: null, theme: null, ids: null };
+  $("pname").textContent = s === "personal" ? "Personal" : s.replace(/^project:/, "");
+  $("facts").textContent = brief.notes
+    ? `${brief.notes} notes, from ${date(brief.first_at)} to ${date(brief.updated_at)}. Last change ${ago(brief.updated_at)}.`
+    : "No notes yet.";
+  $("themes").innerHTML = brief.themes.length
+    ? `<b>Mostly about</b>${brief.themes.map(t => `<button class="theme" data-term="${esc(t.term)}" aria-pressed="false">${esc(t.term)}<small>${t.notes}</small></button>`).join("")}` : "";
+  $("now").innerHTML = brief.status
+    ? `<div class="now" data-id="${esc(brief.status.id)}" tabindex="0" role="button"><span class="when">Where it stands, written ${ago(brief.status.updated_at)}</span><h3 style="margin:2px 0 0">${esc(brief.status.title)}</h3>${brief.status.excerpt ? `<p>${esc(brief.status.excerpt)}</p>` : ""}</div>` : "";
+  $("decCount").textContent = brief.type_counts.decision ? `latest ${brief.decisions.length} of ${brief.type_counts.decision}` : "";
+  $("decisions").innerHTML = brief.decisions.map(n => item(n, true)).join("") || `<p class="quiet">No decision notes in this project yet.</p>`;
+  $("watch").innerHTML = brief.watch.map(n => item(n, true)).join("") || `<p class="quiet">No incidents or investigations recorded.</p>`;
+  $("used").innerHTML = brief.most_used.map(n => item(n, false, "")).join("") || `<p class="quiet">The agent has not used these notes in the last 30 days.</p>`;
+  $("rules").innerHTML = brief.rules.map(n => item(n, false, "")).join("") || `<p class="quiet">No project rules. Your personal rules still apply.</p>`;
+  renderRibbon(brief.months);
+  renderList();
+  wire(document);
+}
+
+function monthKey(ms) { if (!ms) return ""; const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
+function renderRibbon(months) {
+  const byM = Object.fromEntries(months.map(m => [m.month, m]));
+  const dated = months.map(m => m.month).filter(Boolean).sort();
+  const keys = [];
+  if (dated.length) { let [y, m] = dated[0].split("-").map(Number); const [ey, em] = dated.at(-1).split("-").map(Number); while (y < ey || (y === ey && m <= em)) { keys.push(`${y}-${String(m).padStart(2, "0")}`); if (++m > 12) { m = 1; y++; } } }
+  if (byM[""]) keys.push("");
+  const max = Math.max(1, ...months.map(m => m.notes));
+  $("ribbon").innerHTML = keys.map(k => {
+    const m = byM[k] || { notes: 0, types: {} };
+    const kinds = {}; Object.entries(m.types).forEach(([t, c]) => { const kk = kindOf({ type: t }); kinds[kk] = (kinds[kk] || 0) + c; });
+    const bars = KINDS.map(K => kinds[K.key] ? `<i style="height:${kinds[K.key] / max * 118}px;background:${kv(K.key)}"></i>` : "").join("");
+    return `<button class="month ${m.notes ? "" : "empty"}" data-month="${k}" aria-pressed="${filter.month === k}" title="${mName(k)}: ${m.notes} notes">
+      <span class="bars">${bars}</span><span class="mn">${mName(k)}</span><span class="mc">${m.notes ? `${m.notes} notes` : "quiet month"}</span>
+      ${m.headline ? `<span class="hl">${esc(m.headline.title)}</span>` : ""}</button>`;
+  }).join("");
+  setTimeout(() => { $("ribbon").scrollLeft = $("ribbon").scrollWidth; }, 0);
+  $("legend").innerHTML = KINDS.filter(K => notes.some(n => kindOf(n) === K.key)).map(K =>
+    `<button data-kind="${K.key}" aria-pressed="${!hidden.has(K.key)}" style="--k:${kv(K.key)}"><i></i>${K.label}</button>`).join("");
+}
+
+function renderList() {
+  let list = notes.filter(n => !hidden.has(kindOf(n)));
+  const parts = [];
+  if (filter.month !== null) { list = list.filter(n => monthKey(n.created_at) === filter.month); parts.push(`written in ${mName(filter.month)}`); }
+  if (filter.ids) { list = list.filter(n => filter.ids.has(n.id)); parts.push(`about ${filter.theme}`); }
+  list = [...list].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+  visibleOrder = [...list].reverse();
+  $("listTitle").textContent = parts.length ? `${list.length} notes ${parts.join(" and ")}` : `All ${list.length} notes, newest first`;
+  $("clear").hidden = !parts.length;
+  $("rows").innerHTML = list.map(n => { const k = kindOf(n); return `<button class="row" data-id="${esc(n.id)}" style="--k:${kv(k)}"><span class="k"></span><span class="rt">${esc(n.title)}</span>${n.uses_30d ? `<span class="use" title="Read or recalled by the agent in the last 30 days">read ${n.uses_30d}x</span>` : ""}<span class="rd">${date(n.created_at)}</span></button>`; }).join("")
+    || `<p class="quiet">No notes match. Clear the filter or turn a kind back on.</p>`;
+  wire($("rows"));
+}
+
+function wire(root) {
+  root.querySelectorAll("[data-id]").forEach(el => { el.onclick = () => openNote(el.dataset.id); el.onkeydown = e => { if (e.key === "Enter") openNote(el.dataset.id); }; });
+  root.querySelectorAll(".theme").forEach(b => b.onclick = async () => {
+    const on = filter.theme !== b.dataset.term;
+    document.querySelectorAll(".theme").forEach(x => x.setAttribute("aria-pressed", "false"));
+    if (on) { b.setAttribute("aria-pressed", "true"); filter.theme = b.dataset.term; filter.ids = new Set(await api(`/api/theme?scope=${encodeURIComponent(scope)}&term=${encodeURIComponent(b.dataset.term)}`)); }
+    else { filter.theme = null; filter.ids = null; }
+    renderList(); $("listTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  root.querySelectorAll(".month").forEach(b => b.onclick = () => {
+    filter.month = filter.month === b.dataset.month ? null : b.dataset.month;
+    document.querySelectorAll(".month").forEach(x => x.setAttribute("aria-pressed", x.dataset.month === filter.month));
+    renderList(); $("listTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  root.querySelectorAll(".legend button").forEach(b => b.onclick = () => {
+    hidden.has(b.dataset.kind) ? hidden.delete(b.dataset.kind) : hidden.add(b.dataset.kind);
+    store.set("saga.hidden", [...hidden]); b.setAttribute("aria-pressed", !hidden.has(b.dataset.kind)); renderList();
+  });
+}
+
+async function openNote(id) {
+  let n; try { n = await api(`/api/note?id=${encodeURIComponent(id)}`); } catch { return; }
+  if (n.scope !== scope && document.querySelector(`nav button[data-scope="${CSS.escape(n.scope)}"]`)) await loadProject(n.scope);
+  current = n.id;
+  const k = kindOf({ type: n.type, status: byId[n.id]?.status });
+  $("reader").style.setProperty("--k", kv(k));
+  $("rKind").textContent = (KINDS.find(K => K.key === k) || {}).one || n.type;
+  $("rTitle").textContent = n.title;
+  const u = byId[n.id];
+  $("rMeta").textContent = `Written ${date(n.created_at)}, last changed ${date(n.updated_at)}.${u && (u.uses_30d || u.injected_30d) ? ` In the last 30 days the agent read it ${u.uses_30d} times and the hooks showed it ${u.injected_30d} times.` : ""}`;
+  $("rBody").innerHTML = md(n.body);
+  const link = r => item({ id: r.id, title: r.title, type: r.type }, false, r.op ? `${r.direction === "in" ? "points here as" : "points to as"} ${r.op}` : "");
+  $("rFollow").innerHTML = (n.relations.length ? `<h4>Linked notes</h4>${n.relations.map(link).join("")}` : "") + (n.related.length ? `<h4 style="margin-top:18px">Read next</h4>${n.related.map(link).join("")}` : "");
+  wire($("rFollow"));
+  $("reader").classList.add("open"); $("reader").querySelector(".rbody").scrollTop = 0;
+  history.replaceState(null, "", `#note=${encodeURIComponent(n.id)}`);
+}
+function step(d) { const i = visibleOrder.findIndex(n => n.id === current); const n = visibleOrder[i + d]; if (n) openNote(n.id); }
+$("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
+$("close").onclick = () => { $("reader").classList.remove("open"); current = null; history.replaceState(null, "", location.pathname); };
+$("clear").onclick = () => { filter = { month: null, theme: null, ids: null }; document.querySelectorAll(".theme,.month").forEach(x => x.setAttribute("aria-pressed", "false")); renderList(); };
+
+let t; $("q").oninput = () => { clearTimeout(t); const q = $("q").value.trim(); if (!q) { $("results").classList.remove("show"); return; }
+  t = setTimeout(async () => { let r = []; try { r = await api(`/api/search?q=${encodeURIComponent(q)}`) || []; } catch {}
+    $("results").innerHTML = r.length ? r.map(x => item({ id: x.id, title: x.title, type: x.type }, false, x.scope.replace(/^project:/, ""))).join("") : `<p class="quiet" style="margin:0">No note matches "${esc(q)}".</p>`;
+    $("results").style.padding = "10px 14px"; $("results").classList.add("show"); wire($("results"));
+    $("results").querySelectorAll("[data-id]").forEach(el => el.addEventListener("click", () => $("results").classList.remove("show"))); }, 180); };
+document.addEventListener("click", e => { if (!e.target.closest(".search")) $("results").classList.remove("show"); });
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); }
+  else if (e.key === "Escape") { $("results").classList.remove("show"); $("close").click(); $("q").blur(); }
+  else if ($("reader").classList.contains("open") && document.activeElement !== $("q")) { if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); }
+});
+
+(async () => {
+  const scopes = await api("/api/scopes") || [];
+  const projects = scopes.filter(s => s.scope.startsWith("project:")), personal = scopes.filter(s => !s.scope.startsWith("project:"));
+  const btn = s => `<button data-scope="${esc(s.scope)}"><span>${esc(s.scope === "personal" ? "Personal" : s.scope.replace(/^project:/, ""))}</span><span>${s.notes}</span></button>`;
+  $("projects").innerHTML = projects.map(btn).join("") + (personal.length ? `<h2 style="margin-top:18px">Yours</h2>${personal.map(btn).join("")}` : "");
+  $("projects").querySelectorAll("button").forEach(b => b.onclick = () => loadProject(b.dataset.scope));
+  let start = store.get("saga.scope", null);
+  if (!scopes.some(s => s.scope === start)) start = (projects[0] || scopes[0])?.scope;
+  if (start) await loadProject(start); else document.querySelector("main").innerHTML = `<p class="empty-state">Your memory is empty. Notes appear here once an agent writes one, or after saga reindex.</p>`;
+  const deep = new URLSearchParams(location.hash.slice(1)).get("note"); if (deep) openNote(deep);
+})();
+</script>
+</body>
+</html>

@@ -10,6 +10,34 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.12] — 2026-12-05
+
+### Added
+- **`saga serve`**: browse your memory in a local web page. Each project opens
+  on a brief built from its notes: what it is mostly about (recurring words in
+  titles and synonyms), where it stands (the latest status note), the
+  decisions in force (superseded ones left out), what to watch (recent
+  incidents and investigations), what the agent reaches for, and the rules
+  that apply. Below, the story so far: one column per month with the notes by
+  kind and the month's headline note. Click a theme or a month to list its
+  notes; open a note to read it, step through time with the arrow keys, and
+  follow its links and the notes that share its vocabulary. Search every
+  project with `/`.
+
+  Read-only and local: it listens on 127.0.0.1 only, refuses requests for any
+  other host name (DNS rebinding), accepts GET only, and does not log
+  lembranças, so browsing never counts as the agent using a note.
+
+### Security
+- **Built with Go 1.26.11.** Go 1.25 is out of security support, and
+  `govulncheck` reports nine standard-library vulnerabilities in it (net/http,
+  net/textproto, crypto/tls, crypto/x509; GO-2026-6603 to GO-2026-6859) that
+  are fixed only in 1.26. They became reachable once `saga serve` brought in
+  net/http, and the release binaries are built with the standard library, so
+  every user should move to this release. `go install` now needs Go 1.26 (the
+  Go toolchain downloads it automatically). `govulncheck` is back on its
+  current release.
+
 ## [1.0.0-rc.11] — 2026-12-05
 
 From the first `saga curate` clean-up on the 985-note field store.
