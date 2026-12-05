@@ -33,7 +33,8 @@ Commands:
   lint             Validate topics against Saga Topic Spec v1.0
   doctor           Diagnose installation, config, and content state
   mcp              Run MCP stdio server (invoked by AI clients)
-  hook             Run UserPromptSubmit hook (invoked by Claude Code)
+  session          Run SessionStart hook: identity + rules, once per session
+  hook             Run UserPromptSubmit hook (use --prompt-only with session)
   guard            Run PreToolUse hook — inject rules that govern the pending action
   setup-claude     Print Claude Code config snippet to wire saga in
 
@@ -104,6 +105,8 @@ func dispatch(cmd string, args []string) error {
 		return runMCP(args)
 	case "hook":
 		return runHook(args)
+	case "session":
+		return runSession(args)
 	case "guard":
 		return runGuard(args) // fail-silent internally; always returns nil
 	case "setup-claude":

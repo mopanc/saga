@@ -734,3 +734,58 @@ func TestService_TopicList(t *testing.T) {
 		t.Errorf("personal: got %d, want 1", len(only))
 	}
 }
+
+// TestService_Recall_recencyIgnoresPassiveInjection locks the fix for a
+// self-reinforcing loop found in field data (2026-12): recall boosted any topic
+// with a recent lembrança, and the hook and baseline log one on every prompt.
+// An injected topic therefore won the next prompt's ties, got injected again,
+// and so on; one note reached 51% of all prompts. Only model-initiated use
+// (recall, topic_read) is evidence of usefulness and may earn the boost.
+func TestService_Recall_recencyIgnoresPassiveInjection(t *testing.T) {
+	svc, db := setupServiceTest(t)
+	// "strong" matches the query better than "weak" on BM25 alone.
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "strong", Scope: "personal", Body: "broker mqtt broker mqtt config", Mode: "create",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "weak", Scope: "personal", Body: "broker mqtt notes and other unrelated words here", Mode: "create",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	weak, err := svc.TopicRead(TopicReadArgs{Name: "weak"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	top := func() string {
+		t.Helper()
+		res, err := svc.Recall(RecallArgs{Query: "broker mqtt", K: 1})
+		if err != nil || len(res) == 0 {
+			t.Fatalf("recall: %v (%d results)", err, len(res))
+		}
+		return res[0].Title
+	}
+
+	// Clear the topic_read lembrança TopicRead itself just logged, so the
+	// baseline state is "no model-initiated use".
+	if _, err := db.Exec("DELETE FROM lembranca"); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{LembrancaKindHook, LembrancaKindBaseline} {
+		if err := svc.LogLembrancas([]string{weak.ID}, kind, "broker mqtt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := top(); got != "strong" {
+		t.Errorf("passive injection boosted %q over the better BM25 match", got)
+	}
+
+	if err := svc.LogLembrancas([]string{weak.ID}, LembrancaKindTopicRead, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := top(); got != "weak" {
+		t.Errorf("model-initiated topic_read should earn the recency boost; top = %q", got)
+	}
+}

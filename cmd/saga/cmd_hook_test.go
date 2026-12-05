@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -179,4 +181,66 @@ func tail(s string, n int) string {
 		return s
 	}
 	return s[len(s)-n:]
+}
+
+func TestRecallQuery(t *testing.T) {
+	cases := []struct {
+		prompt string
+		want   string
+		ok     bool
+	}{
+		{"como migrar notas do saga para camadas", "como migrar notas do saga para camadas", true},
+		{"siga", "", false},
+		{"ok chat", "", false},
+		{"<task-notification>\n<task-id>x</task-id> done</task-notification>", "", false},
+		{"<agent-message from=\"code-reviewer\">report text here</agent-message>", "", false},
+		{"<pasted_content id=\"a\">huge log about mqtt broker</pasted_content>", "", false},
+		{"<pasted_content id=\"a\">log</pasted_content> porque falha o login", "porque falha o login", true},
+	}
+	for _, c := range cases {
+		got, ok := recallQuery(c.prompt)
+		if ok != c.ok || strings.TrimSpace(got) != c.want {
+			t.Errorf("recallQuery(%q) = (%q, %v), want (%q, %v)", c.prompt, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestSectionDelivered(t *testing.T) {
+	whole := []byte("<saga-identity>\nx\n</saga-identity>\n")
+	if !sectionDelivered(whole, "saga-identity") {
+		t.Error("whole section reported as cut")
+	}
+	cut := capHookOutput([]byte("<saga-identity>\n"+strings.Repeat("line\n", 4000)+"</saga-identity>\n"), 1024)
+	if sectionDelivered(cut, "saga-identity") {
+		t.Error("section closed only by the cap reported as delivered")
+	}
+	if sectionDelivered([]byte("nothing"), "saga-rules") {
+		t.Error("absent section reported as delivered")
+	}
+}
+
+// TestDeliveredTopicIDs_onlyWhatSurvivesTheCap is the honesty fix: the hook
+// logged three topics per prompt when the cap let one header through.
+func TestDeliveredTopicIDs_onlyWhatSurvivesTheCap(t *testing.T) {
+	dir := t.TempDir()
+	var results []saga.TopicSnippet
+	for _, id := range []string{"a", "b", "c"} {
+		path := filepath.Join(dir, id+".md")
+		body := "---\nid: " + id + "\nscope: personal\ntype: topic\ntitle: " + id + "\n---\n" + strings.Repeat("words ", 400)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, saga.TopicSnippet{ID: id, Title: id, FilePath: path, Scope: "personal"})
+	}
+	big := strings.Repeat("identity ", 800) // ~7 KB, as on the field store
+	out := renderLensBlock(nil, 1, big, "", results)
+	ids := deliveredTopicIDs(out, results)
+	if len(ids) >= 3 {
+		t.Fatalf("all topics reported delivered under a %d-byte output: %v", len(out), ids)
+	}
+	for _, id := range ids {
+		if !bytes.Contains(out, []byte(filepath.Join(dir, id+".md"))) {
+			t.Errorf("reported %q but its header is not in the output", id)
+		}
+	}
 }

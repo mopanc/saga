@@ -118,7 +118,8 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 		       t.source_layer, t.sensitivity, t.confidence,
 		       t.created_at, t.updated_at,
 		       bm25(topic_fts) AS bm25_score,
-		       COALESCE((SELECT MAX(triggered_at) FROM lembranca l WHERE l.topic_id = t.id), 0)
+		       COALESCE((SELECT MAX(triggered_at) FROM lembranca l
+		                 WHERE l.topic_id = t.id AND l.kind IN ('recall', 'topic_read')), 0)
 		         AS last_lembranca
 		FROM topic_fts
 		JOIN topic_index t ON t.id = topic_fts.id
@@ -609,7 +610,7 @@ type TopicWriteArgs struct {
 	Name       string           `json:"name"`
 	Scope      string           `json:"scope,omitempty"`
 	Title      string           `json:"title,omitempty"`
-	Synonyms   []string         `json:"synonyms,omitempty"`
+	Synonyms   StringList       `json:"synonyms,omitempty"`
 	Body       string           `json:"body"`
 	Mode       string           `json:"mode,omitempty"` // create|append|replace
 	References []TopicReference `json:"references,omitempty"`

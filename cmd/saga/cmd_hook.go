@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/mopanc/saga/internal/saga"
@@ -21,6 +22,12 @@ const (
 	// a single ~13KB topic body blows past Claude Code's hook output limit
 	// and the entire <saga-context> block gets truncated to a 2KB preview.
 	maxTopicBodyChars = 1000
+
+	// promptOnlyTopicBodyChars is the per-topic body cap when identity and
+	// rules arrive once per session (`saga session`) and the prompt hook carries
+	// recalled topics alone. Three topics at this size stay under
+	// maxHookOutputBytes with room for the tags.
+	promptOnlyTopicBodyChars = 1500
 
 	// maxHookOutputBytes is a defensive total cap on hook stdout. Above this,
 	// Claude Code persists the output to disk and only injects a 2KB preview
@@ -43,20 +50,23 @@ type hookEvent struct {
 // Errors are logged to stderr.
 func runHook(args []string) error {
 	fs := flag.NewFlagSet("hook", flag.ExitOnError)
+	promptOnly := fs.Bool("prompt-only", false,
+		"emit only the topics recalled for this prompt; identity and rules come once per session from `saga session` (SessionStart)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "saga hook — Claude Code UserPromptSubmit hook. Invoked by Claude Code with event JSON on stdin; not normally run by hand.")
+		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	if err := runHookInner(); err != nil {
+	if err := runHookInner(*promptOnly); err != nil {
 		fmt.Fprintf(os.Stderr, "saga hook: %v\n", err)
 	}
 	return nil
 }
 
-func runHookInner() error {
+func runHookInner(promptOnly bool) error {
 	raw, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return fmt.Errorf("read stdin: %w", err)
@@ -88,6 +98,33 @@ func runHookInner() error {
 
 	svc := saga.NewService(db, cfg, cwd)
 
+	// Prompts the user did not type (background task notifications, subagent
+	// reports) and prompts too short to carry a topic ("ok", "siga") get no
+	// recall: in field data they were 22% of prompts and every one of them
+	// drew three topics matched on noise.
+	query, recallable := recallQuery(event.Prompt)
+
+	if promptOnly {
+		if !recallable {
+			return nil
+		}
+		results, err := svc.Recall(saga.RecallArgs{Query: query, K: hookTopK})
+		if err != nil {
+			return err
+		}
+		if len(results) == 0 {
+			return nil
+		}
+		var buf bytes.Buffer
+		writeContextBlock(&buf, results, promptOnlyTopicBodyChars)
+		out := capHookOutput(buf.Bytes(), maxHookOutputBytes)
+		_, _ = os.Stdout.Write(out)
+		if ids := deliveredTopicIDs(out, results); len(ids) > 0 {
+			_ = svc.LogLembrancas(ids, saga.LembrancaKindHook, event.Prompt)
+		}
+		return nil
+	}
+
 	noteCount, err := svc.CountTopics()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "saga hook: count: %v\n", err)
@@ -117,31 +154,160 @@ func runHookInner() error {
 	}
 
 	// Topic-relevance recall (existing F3.b path).
-	results, err := svc.Recall(saga.RecallArgs{Query: event.Prompt, K: hookTopK})
+	var results []saga.TopicSnippet
+	if recallable {
+		results, err = svc.Recall(saga.RecallArgs{Query: query, K: hookTopK})
+		if err != nil {
+			return err
+		}
+	}
+
+	out := renderLensBlock(cfg, noteCount, baseline, rules, results)
+	_, _ = os.Stdout.Write(out)
+
+	// Log lembranças only for what reached the model. Logging everything that
+	// was considered recorded topics the output cap had cut as injected, so the
+	// table claimed three topics per prompt when one header got through.
+	// Best-effort — we never block the prompt on logging issues.
+	logDelivered(svc, out, baselineIDs, ruleIDs, results, event.Prompt)
+	return nil
+}
+
+// runSession is the Claude Code SessionStart hook: the always-on half of the
+// context (saga-meta, identity, rule catalogue), delivered once per session
+// and again after /clear or compaction, which also fire SessionStart. Pair it
+// with `saga hook --prompt-only` on UserPromptSubmit.
+//
+// Sending identity and rules on every prompt cost ~7 KB per prompt on a field
+// store and left the recalled topics a few hundred bytes under the output
+// cap: in practice the per-prompt hook delivered no topic content at all.
+func runSession(args []string) error {
+	fs := flag.NewFlagSet("session", flag.ExitOnError)
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "saga session — Claude Code SessionStart hook. Emits identity and the rule catalogue once per session. Invoked by Claude Code with event JSON on stdin; not normally run by hand.")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := runSessionInner(); err != nil {
+		fmt.Fprintf(os.Stderr, "saga session: %v\n", err)
+	}
+	return nil
+}
+
+func runSessionInner() error {
+	raw, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return fmt.Errorf("read stdin: %w", err)
+	}
+	var event hookEvent
+	_ = json.Unmarshal(raw, &event)
+	cwd := event.Cwd
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+
+	cfg, err := saga.LoadConfig()
 	if err != nil {
 		return err
 	}
-
-	emitLensBlock(os.Stdout, cfg, noteCount, baseline, rules, results)
-
-	// Log lembranças for both injection paths. Best-effort — failures
-	// are silent; we never block the prompt on logging issues.
-	if len(baselineIDs) > 0 {
-		_ = svc.LogLembrancas(baselineIDs, saga.LembrancaKindBaseline, "")
+	db, err := saga.OpenDB(cfg.DBPath)
+	if err != nil {
+		return err
 	}
-	if len(ruleIDs) > 0 {
-		_ = svc.LogLembrancas(ruleIDs, saga.LembrancaKindBaseline, "")
+	defer db.Close()
+	svc := saga.NewService(db, cfg, cwd)
+
+	noteCount, err := svc.CountTopics()
+	if err != nil {
+		noteCount = -1
 	}
-	if len(results) > 0 {
-		ids := make([]string, len(results))
-		for i, r := range results {
-			ids[i] = r.ID
-		}
-		_ = svc.LogLembrancas(ids, saga.LembrancaKindHook, event.Prompt)
+	baseline, baselineIDs, err := svc.BuildIdentityBaseline(cfg.BaselineMaxTokens)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "saga session: baseline: %v\n", err)
+		baseline, baselineIDs = "", nil
+	}
+	rules, ruleIDs, err := svc.BuildRuleCatalog(cfg.RuleCatalogMaxTokens)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "saga session: rules: %v\n", err)
+		rules, ruleIDs = "", nil
 	}
 
+	out := renderLensBlock(cfg, noteCount, baseline, rules, nil)
+	_, _ = os.Stdout.Write(out)
+	logDelivered(svc, out, baselineIDs, ruleIDs, nil, "")
 	return nil
 }
+
+// logDelivered records lembranças for the sections and topics present in the
+// final, capped output.
+func logDelivered(svc *saga.Service, out []byte, baselineIDs, ruleIDs []string, results []saga.TopicSnippet, prompt string) {
+	if len(baselineIDs) > 0 && sectionDelivered(out, "saga-identity") {
+		_ = svc.LogLembrancas(baselineIDs, saga.LembrancaKindBaseline, "")
+	}
+	if len(ruleIDs) > 0 && sectionDelivered(out, "saga-rules") {
+		_ = svc.LogLembrancas(ruleIDs, saga.LembrancaKindBaseline, "")
+	}
+	if ids := deliveredTopicIDs(out, results); len(ids) > 0 {
+		_ = svc.LogLembrancas(ids, saga.LembrancaKindHook, prompt)
+	}
+}
+
+// sectionDelivered reports whether a section closed before any cap notice, ie
+// reached the model whole. capHookOutput appends closers after its notice, so a
+// closer found only after the notice means the section was cut.
+func sectionDelivered(out []byte, name string) bool {
+	closeIdx := bytes.Index(out, []byte("</"+name+">"))
+	if closeIdx < 0 {
+		return false
+	}
+	notice := bytes.Index(out, []byte(capNoticePrefix))
+	return notice < 0 || closeIdx < notice
+}
+
+// deliveredTopicIDs returns the ids of recalled topics whose header is in the
+// output. A topic cut mid-body still counts: its header told the model it
+// exists and how to read it.
+func deliveredTopicIDs(out []byte, results []saga.TopicSnippet) []string {
+	var ids []string
+	for _, r := range results {
+		if bytes.Contains(out, []byte(fmt.Sprintf("file=%q", r.FilePath))) {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
+// recallQuery returns the text to recall on, and false when the prompt should
+// get no recall at all.
+func recallQuery(prompt string) (string, bool) {
+	p := strings.TrimSpace(prompt)
+	for _, prefix := range machinePromptPrefixes {
+		if strings.HasPrefix(p, prefix) {
+			return "", false
+		}
+	}
+	// Pasted material (logs, shell output) matches every note that shares a
+	// word with it; recall on what the user wrote around it.
+	p = pastedContentRe.ReplaceAllString(p, " ")
+	p = systemReminderRe.ReplaceAllString(p, " ")
+	if len(strings.Fields(p)) < minRecallWords {
+		return "", false
+	}
+	return p, true
+}
+
+// minRecallWords: prompts shorter than this ("ok", "siga", "fechado",
+// "ok chat") continue the conversation rather than open a topic.
+const minRecallWords = 3
+
+// machinePromptPrefixes mark prompts Claude Code submits on the user's behalf.
+var machinePromptPrefixes = []string{"<task-notification>", "<agent-message"}
+
+var (
+	pastedContentRe  = regexp.MustCompile(`(?s)<pasted_content[^>]*>.*?</pasted_content>`)
+	systemReminderRe = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+)
 
 // emitLensBlock writes the three-section context Claude Code prepends to the
 // prompt:
@@ -161,6 +327,12 @@ func runHookInner() error {
 // individually capped via truncateTopicBody so a single oversized topic
 // can't starve the others.
 func emitLensBlock(w io.Writer, cfg *saga.Config, noteCount int, baseline, rules string, results []saga.TopicSnippet) {
+	_, _ = w.Write(renderLensBlock(cfg, noteCount, baseline, rules, results))
+}
+
+// renderLensBlock assembles the block described on emitLensBlock and applies
+// the output cap.
+func renderLensBlock(cfg *saga.Config, noteCount int, baseline, rules string, results []saga.TopicSnippet) []byte {
 	var buf bytes.Buffer
 	emitMetaBlock(&buf, cfg, noteCount)
 
@@ -176,31 +348,36 @@ func emitLensBlock(w io.Writer, cfg *saga.Config, noteCount int, baseline, rules
 		fmt.Fprintln(&buf, "</saga-rules>")
 	}
 
-	if len(results) > 0 {
-		fmt.Fprintln(&buf, "<saga-context>")
-		for _, r := range results {
-			fmt.Fprintf(&buf, "<topic name=%q scope=%q confidence=%q file=%q",
-				r.Title, r.Scope, r.Confidence, r.FilePath)
-			if len(r.ConflictsWith) > 0 {
-				// Surface @conflicts_with edges so the model knows this topic
-				// has a contested counterpart in the corpus (S0-4).
-				fmt.Fprintf(&buf, " conflicts-with=%q", strings.Join(r.ConflictsWith, ","))
-			}
-			fmt.Fprintln(&buf, ">")
-			if len(r.Synonyms) > 0 {
-				fmt.Fprintf(&buf, "synonyms: %s\n\n", strings.Join(r.Synonyms, ", "))
-			}
-			body, err := readBody(r.FilePath)
-			if err == nil && body != "" {
-				fmt.Fprintln(&buf, truncateTopicBody(body, maxTopicBodyChars))
-			}
-			fmt.Fprintln(&buf, "</topic>")
-		}
-		fmt.Fprintln(&buf, "</saga-context>")
-	}
+	writeContextBlock(&buf, results, maxTopicBodyChars)
+	return capHookOutput(buf.Bytes(), maxHookOutputBytes)
+}
 
-	out := capHookOutput(buf.Bytes(), maxHookOutputBytes)
-	_, _ = w.Write(out)
+// writeContextBlock writes <saga-context> with each recalled topic, bodies
+// capped at bodyChars. Writes nothing when there are no results.
+func writeContextBlock(buf *bytes.Buffer, results []saga.TopicSnippet, bodyChars int) {
+	if len(results) == 0 {
+		return
+	}
+	fmt.Fprintln(buf, "<saga-context>")
+	for _, r := range results {
+		fmt.Fprintf(buf, "<topic name=%q scope=%q confidence=%q file=%q",
+			r.Title, r.Scope, r.Confidence, r.FilePath)
+		if len(r.ConflictsWith) > 0 {
+			// Surface @conflicts_with edges so the model knows this topic
+			// has a contested counterpart in the corpus (S0-4).
+			fmt.Fprintf(buf, " conflicts-with=%q", strings.Join(r.ConflictsWith, ","))
+		}
+		fmt.Fprintln(buf, ">")
+		if len(r.Synonyms) > 0 {
+			fmt.Fprintf(buf, "synonyms: %s\n\n", strings.Join(r.Synonyms, ", "))
+		}
+		body, err := readBody(r.FilePath)
+		if err == nil && body != "" {
+			fmt.Fprintln(buf, truncateTopicBody(body, bodyChars))
+		}
+		fmt.Fprintln(buf, "</topic>")
+	}
+	fmt.Fprintln(buf, "</saga-context>")
 }
 
 // truncateTopicBody trims body to fit within maxChars. Cuts at a paragraph
@@ -232,7 +409,7 @@ func capHookOutput(out []byte, maxBytes int) []byte {
 		return out
 	}
 
-	notice := []byte("<!-- saga: hook output capped at " + fmt.Sprint(maxBytes) + " bytes; some context omitted -->\n")
+	notice := []byte(capNoticePrefix + fmt.Sprint(maxBytes) + " bytes; some context omitted -->\n")
 
 	// Reserve room for the notice and for closing whatever sections the cut
 	// lands inside. Appending them after trimming to maxBytes is what pushed
@@ -256,6 +433,9 @@ func capHookOutput(out []byte, maxBytes int) []byte {
 	out = append(out, notice...)
 	return append(out, closingTagsFor(trimmed)...)
 }
+
+// capNoticePrefix opens the comment capHookOutput leaves where it cut.
+const capNoticePrefix = "<!-- saga: hook output capped at "
 
 // hookSections are the blocks emitLensBlock can open, in emission order.
 var hookSections = []string{"saga-meta", "saga-identity", "saga-rules", "saga-context"}

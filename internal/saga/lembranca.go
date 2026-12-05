@@ -152,6 +152,10 @@ func (s *Service) LembrancaLog(args LembrancaQueryArgs) ([]LembrancaEntry, error
 // over hours/days/weeks.
 //
 // Returns 0 when lastLembrancaMs == 0 (topic never lembrada).
+//
+// Callers must pass the most recent *model-initiated* lembrança (recall,
+// topic_read). Passive injections (hook, baseline) are logged on every prompt;
+// counting them made recall boost whatever it had just injected.
 func recencyWeight(lastLembrancaMs, nowMs int64) float64 {
 	if lastLembrancaMs == 0 {
 		return 0
