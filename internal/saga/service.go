@@ -41,6 +41,18 @@ type RecallArgs struct {
 	// result (0 keeps everything). The hook sets it: when one topic clearly
 	// answers a prompt, the weak tail is noise the user pays for in tokens.
 	MinRelativeScore float64 `json:"-"`
+	// ExcludeTypes drops these note types from the results. The prompt hook
+	// excludes profile, preference and policy: `saga session` and `saga guard`
+	// already deliver them, and as recall results they matched on single
+	// incidental words (field data, 2026-12: two of three topics on a vague
+	// prompt were a policy and a preference).
+	ExcludeTypes []string `json:"-"`
+	// EnsureProjectNote guarantees one note from the cwd's project layer when
+	// any project note matches the query and none made the top k: the last
+	// slot goes to the best project match. Personal notes outnumber a
+	// project's notes, so on a vague prompt they won on score, not on ties,
+	// and the project the user stood in was absent from the results.
+	EnsureProjectNote bool `json:"-"`
 }
 
 type TopicSnippet struct {
@@ -122,6 +134,12 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 	if args.Type != "" {
 		typeClause = " AND t.type = ?"
 		qArgs = append(qArgs, args.Type)
+	}
+	if len(args.ExcludeTypes) > 0 {
+		typeClause += " AND t.type NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(args.ExcludeTypes)), ",") + ")"
+		for _, t := range args.ExcludeTypes {
+			qArgs = append(qArgs, t)
+		}
 	}
 	qArgs = append(qArgs, overfetch)
 
@@ -210,7 +228,32 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 		}
 		candidates = kept
 	}
+
+	if args.EnsureProjectNote && projectScope != "" && args.Scope == "" && !hasScope(candidates, projectScope) {
+		sub := args
+		sub.Scope, sub.K, sub.EnsureProjectNote, sub.MinRelativeScore = projectScope, 1, false, 0
+		best, err := s.Recall(sub)
+		if err != nil {
+			return nil, fmt.Errorf("project recall: %w", err)
+		}
+		if len(best) > 0 {
+			if len(candidates) < k {
+				candidates = append(candidates, best[0])
+			} else {
+				candidates[len(candidates)-1] = best[0]
+			}
+		}
+	}
 	return candidates, nil
+}
+
+func hasScope(snips []TopicSnippet, scope string) bool {
+	for _, s := range snips {
+		if s.Scope == scope {
+			return true
+		}
+	}
+	return false
 }
 
 // applyRelations filters and decorates the candidate set using topic_relation

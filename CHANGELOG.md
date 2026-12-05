@@ -10,6 +10,35 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.9] — 2026-12-05
+
+Measured on the 985-note field store after installing rc.8.
+
+### Fixed
+- **A vague prompt in a project recalled nothing from that project.** Personal
+  notes outnumber a project's and won on score, not on ties, so the rc.8 boost
+  was not enough. When any note from the cwd's project matches the prompt and
+  none made the top 3, the last slot now goes to the best project match.
+- **The prompt hook recalled profile, preference and policy notes**, which
+  `saga session` and `saga guard` already deliver. They matched on single
+  incidental words (one prompt drew two preferences through the word
+  "handbook"). The prompt hook now recalls only other note types. The MCP
+  `recall` tool is unchanged and still returns every type.
+- **Relayed subagent reports were not recognised.** Claude Code prefixes them
+  with "Another Claude session sent a message:" before the `<agent-message>`
+  tag; rc.8 looked for the tag at the very start and missed all of them. Only
+  the start of the prompt is checked, so text the user pastes containing the
+  tag is still treated as the user's prompt.
+
+### Decided
+- **The session block stays at 8 KB.** Claude Code replaces larger hook output
+  with a short preview, which would lose more than the budget trims. On the
+  field store the block lists 27 of up to 39 rules and the profile notes; the
+  rest are named in overflow notices pointing to `saga rules` and to `recall`
+  with `type=preference`. The lasting fix is in the store: rules tied to an
+  action should declare `triggers`, so `saga guard` delivers them at the moment
+  of the action and they leave the session catalogue.
+
 ## [1.0.0-rc.8] — 2026-12-05
 
 Measured on the 985-note field store after installing rc.7.
