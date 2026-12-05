@@ -239,3 +239,67 @@ func guardFilePresent(t *testing.T, path, mustContain string) bool {
 	cfg := readJSON(t, path)
 	return hookAlreadyWired(cfg, "PreToolUse", mustContain)
 }
+
+// An install from before `saga session` must end up with SessionStart wired
+// and its existing prompt hook moved to --prompt-only, leaving other hooks on
+// the same event alone.
+func TestApplyHookRegistration_migratesLegacyPromptHook(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	legacy := `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"~/.local/bin/saga hook"}]},{"hooks":[{"type":"command","command":"other-tool hook"}]}]}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyHookRegistration(fakeExe, path); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	data, _ := os.ReadFile(path)
+	var cfg map[string]any
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !hookAlreadyWired(cfg, "SessionStart", "saga", "session") {
+		t.Errorf("SessionStart not wired:\n%s", data)
+	}
+	if !hookAlreadyWired(cfg, "UserPromptSubmit", "~/.local/bin/saga hook --prompt-only") {
+		t.Errorf("legacy prompt hook not migrated:\n%s", data)
+	}
+	if !hookAlreadyWired(cfg, "UserPromptSubmit", "other-tool hook") || hookAlreadyWired(cfg, "UserPromptSubmit", "other-tool hook --prompt-only") {
+		t.Errorf("peer hook changed:\n%s", data)
+	}
+	if strings.Count(string(data), "saga hook") != 1 {
+		t.Errorf("expected exactly one saga prompt hook after migration:\n%s", data)
+	}
+
+	// Second run changes nothing.
+	if err := applyHookRegistration(fakeExe, path); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := os.ReadFile(path)
+	if string(again) != string(data) {
+		t.Errorf("migration not idempotent")
+	}
+}
+
+func TestCheckHookRegistration_states(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	cases := []struct {
+		name, json string
+		want       string
+	}{
+		{"none", `{}`, statusFail},
+		{"legacy", `{"hooks":{"UserPromptSubmit":[{"hooks":[{"command":"saga hook"}]}]}}`, statusWarn},
+		{"double", `{"hooks":{"SessionStart":[{"hooks":[{"command":"saga session"}]}],"UserPromptSubmit":[{"hooks":[{"command":"saga hook"}]}]}}`, statusWarn},
+		{"current", `{"hooks":{"SessionStart":[{"hooks":[{"command":"saga session"}]}],"UserPromptSubmit":[{"hooks":[{"command":"saga hook --prompt-only"}]}]}}`, statusOK},
+	}
+	for _, c := range cases {
+		if err := os.WriteFile(path, []byte(c.json), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := checkHookRegistration(path)
+		if len(got) != 1 || got[0].status != c.want {
+			t.Errorf("%s: got %+v, want status %v", c.name, got, c.want)
+		}
+	}
+}

@@ -40,6 +40,12 @@ func runSetupClaude(args []string) error {
 
 	hookSnippet := fmt.Sprintf(`{
   "hooks": {
+    "SessionStart": [{
+      "hooks": [{
+        "type": "command",
+        "command": %q
+      }]
+    }],
     "PreToolUse": [{
       "hooks": [{
         "type": "command",
@@ -54,7 +60,7 @@ func runSetupClaude(args []string) error {
     }]
   }
 }
-`, exe, exe+" hook")
+`, exe+" session", exe, exe+promptHookCommand)
 
 	mcpCmd := fmt.Sprintf("claude mcp add saga -s user -- %s mcp", exe)
 
@@ -70,7 +76,7 @@ func runSetupClaude(args []string) error {
 	fmt.Println()
 	fmt.Println("  " + mcpCmd)
 	fmt.Println()
-	fmt.Printf("## 2. Install the UserPromptSubmit hook (so saga injects context every prompt)\n\n")
+	fmt.Printf("## 2. Install the hooks (identity and rules once per session, recalled topics per prompt)\n\n")
 	fmt.Printf("Merge into %s\n", settingsPath)
 	fmt.Println("(if the file already has 'hooks', combine — don't overwrite):")
 	fmt.Println()
@@ -93,7 +99,7 @@ func runSetupClaude(args []string) error {
 			return err
 		}
 		fmt.Println()
-		fmt.Println("## --apply: merging UserPromptSubmit hook into settings.json")
+		fmt.Println("## --apply: merging saga hooks into settings.json")
 		if err := applyHookRegistration(exe, settingsPath); err != nil {
 			fmt.Fprintf(os.Stderr, "saga setup-claude: %v\n", err)
 			fmt.Fprintln(os.Stderr, "Merge the hook snippet above manually.")
@@ -128,14 +134,17 @@ func applyHookRegistration(exe, settingsPath string) error {
 		}
 	}
 
-	// Two events, two jobs. UserPromptSubmit carries identity, the rule
-	// catalogue and query-matched topics. PreToolUse carries the rules bound to
-	// the action about to run — the deterministic half, which does not depend on
-	// the model noticing a catalogue entry applies.
+	// Three events, three jobs. SessionStart carries identity and the rule
+	// catalogue, once per session and again after /clear or compaction.
+	// UserPromptSubmit carries the topics recalled for the prompt. PreToolUse
+	// carries the rules bound to the action about to run — the deterministic
+	// half, which does not depend on the model noticing a catalogue entry
+	// applies.
 	wanted := []struct {
 		event, command, marker string
 	}{
-		{"UserPromptSubmit", exe + " hook", "hook"},
+		{"SessionStart", exe + " session", "session"},
+		{"UserPromptSubmit", exe + promptHookCommand, "hook"},
 		{"PreToolUse", exe + " guard", "guard"},
 	}
 
@@ -160,6 +169,14 @@ func applyHookRegistration(exe, settingsPath string) error {
 		added++
 	}
 	cfg["hooks"] = hooks
+
+	// An install from before `saga session` runs the full hook on every prompt.
+	// With SessionStart now wired that would send identity and rules twice, so
+	// the existing entry moves to --prompt-only.
+	if n := migrateLegacyPromptHook(hooks); n > 0 {
+		fmt.Printf("(UserPromptSubmit: %d saga hook entry moved to --prompt-only)\n", n)
+		added += n
+	}
 
 	if added == 0 {
 		return nil
@@ -193,6 +210,41 @@ func applyHookRegistration(exe, settingsPath string) error {
 	}
 	fmt.Printf("%d hook(s) merged into %s.\n", added, settingsPath)
 	return nil
+}
+
+// promptHookCommand is the UserPromptSubmit command suffix after the binary.
+const promptHookCommand = " hook --prompt-only"
+
+// migrateLegacyPromptHook appends --prompt-only to saga's UserPromptSubmit
+// entries that lack it. Returns how many entries changed.
+func migrateLegacyPromptHook(hooks map[string]any) int {
+	groups, _ := hooks["UserPromptSubmit"].([]any)
+	changed := 0
+	for _, group := range groups {
+		gm, ok := group.(map[string]any)
+		if !ok {
+			continue
+		}
+		hs, _ := gm["hooks"].([]any)
+		for _, h := range hs {
+			hm, ok := h.(map[string]any)
+			if !ok {
+				continue
+			}
+			cmd, _ := hm["command"].(string)
+			if isLegacySagaPromptHook(cmd) {
+				hm["command"] = strings.TrimRight(cmd, " ") + " --prompt-only"
+				changed++
+			}
+		}
+	}
+	return changed
+}
+
+// isLegacySagaPromptHook reports whether cmd runs `saga hook` without
+// --prompt-only.
+func isLegacySagaPromptHook(cmd string) bool {
+	return strings.Contains(cmd, "saga") && strings.HasSuffix(strings.TrimSpace(cmd), " hook")
 }
 
 // hookAlreadyWired reports whether any hook entry registered for `event` has a

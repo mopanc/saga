@@ -244,39 +244,67 @@ func checkHookRegistration(settingsPath string) []check {
 		}}
 	}
 
-	hooksOK := false
-	if hooks, ok := cfg["hooks"].(map[string]any); ok {
-		if userPrompts, ok := hooks["UserPromptSubmit"].([]any); ok {
-			for _, group := range userPrompts {
-				gm, ok := group.(map[string]any)
-				if !ok {
-					continue
-				}
-				hs, ok := gm["hooks"].([]any)
-				if !ok {
-					continue
-				}
-				for _, h := range hs {
-					hm, ok := h.(map[string]any)
-					if !ok {
-						continue
-					}
-					if cmd, ok := hm["command"].(string); ok &&
-						strings.Contains(cmd, "saga") && strings.Contains(cmd, "hook") {
-						hooksOK = true
-					}
+	commands := func(event string) []string {
+		var out []string
+		hooks, _ := cfg["hooks"].(map[string]any)
+		groups, _ := hooks[event].([]any)
+		for _, group := range groups {
+			gm, _ := group.(map[string]any)
+			hs, _ := gm["hooks"].([]any)
+			for _, h := range hs {
+				hm, _ := h.(map[string]any)
+				if cmd, ok := hm["command"].(string); ok && strings.Contains(cmd, "saga") {
+					out = append(out, cmd)
 				}
 			}
 		}
+		return out
 	}
-	if hooksOK {
-		return []check{{status: statusOK, label: "UserPromptSubmit hook wired (~/.claude/settings.json)"}}
+	has := func(cmds []string, word string) bool {
+		for _, c := range cmds {
+			if strings.Contains(c, " "+word) {
+				return true
+			}
+		}
+		return false
 	}
-	return []check{{
-		status: statusFail,
-		label:  "UserPromptSubmit hook not wired",
-		fix:    "run `saga setup-claude` and merge the hooks block into ~/.claude/settings.json",
-	}}
+
+	prompt := commands("UserPromptSubmit")
+	session := commands("SessionStart")
+	var checks []check
+
+	switch {
+	case !has(prompt, "hook"):
+		checks = append(checks, check{
+			status: statusFail,
+			label:  "UserPromptSubmit hook not wired",
+			fix:    "run `saga setup-claude --apply`",
+		})
+	case !has(session, "session"):
+		checks = append(checks, check{
+			status: statusWarn,
+			label:  "legacy wiring: identity and rules are sent on every prompt",
+			detail: "no SessionStart hook; the per-prompt output fills its cap before recalled topics fit",
+			fix:    "run `saga setup-claude --apply` (adds SessionStart, moves the prompt hook to --prompt-only)",
+		})
+	default:
+		legacy := false
+		for _, c := range prompt {
+			if isLegacySagaPromptHook(c) {
+				legacy = true
+			}
+		}
+		if legacy {
+			checks = append(checks, check{
+				status: statusWarn,
+				label:  "identity and rules sent twice (SessionStart and every prompt)",
+				fix:    "run `saga setup-claude --apply` to move the prompt hook to --prompt-only",
+			})
+		} else {
+			checks = append(checks, check{status: statusOK, label: "SessionStart + UserPromptSubmit hooks wired (~/.claude/settings.json)"})
+		}
+	}
+	return checks
 }
 
 func checkSync(cfg *saga.Config) []check {
