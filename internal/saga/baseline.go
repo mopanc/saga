@@ -3,15 +3,31 @@ package saga
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
 
-// DefaultBaselineMaxTokens caps the size of the always-on identity block
-// the hook prepends to every prompt. Configurable via SAGA_BASELINE_MAX_TOKENS;
-// the default is conservative — large enough to convey identity + style,
-// small enough to leave headroom for the user's actual prompt.
-const DefaultBaselineMaxTokens = 400
+// DefaultBaselineMaxTokens caps the always-on identity block. Configurable via
+// SAGA_BASELINE_MAX_TOKENS. Sized for delivery once per session (SessionStart)
+// rather than on every prompt; the budget is honoured including headers.
+const DefaultBaselineMaxTokens = 1000
+
+const (
+	// minIdentityBodyChars is the smallest body slice worth sending: about one
+	// sentence. A note that cannot get this much is dropped, not sent as a bare
+	// title.
+	minIdentityBodyChars = 120
+
+	// identityOverflowReserve keeps room for identityOverflowNotice.
+	identityOverflowReserve = 200
+
+	identityOverflowNotice = "_%d more profile/preference note(s) did not fit this budget. " +
+		"When style or workflow matters, search them with mcp__saga__recall (type=preference)._"
+
+	// elisionMarker is what truncateAtBoundary appends to a trimmed body.
+	elisionMarker = "\n[…]"
+)
 
 // BuildIdentityBaseline assembles a compact markdown block summarising the
 // user's identity from personal-layer profile and preference notes. Returns:
@@ -26,8 +42,9 @@ const DefaultBaselineMaxTokens = 400
 // Token estimation is intentionally simple (~4 chars per token). Every note
 // gets a share of the budget and is cut at a paragraph boundary, never
 // mid-sentence; no note is dropped for being late in the ordering. Even when
-// content is truncated, the IDs of all considered notes are returned — they
-// all "contributed", and we want their lembrança records.
+// content is truncated, the IDs of all rendered notes are returned for
+// lembrança logging; notes dropped for budget are not, since they never
+// reached the model.
 func (s *Service) BuildIdentityBaseline(maxTokens int) (string, []string, error) {
 	if maxTokens <= 0 {
 		maxTokens = DefaultBaselineMaxTokens
@@ -51,6 +68,16 @@ func (s *Service) BuildIdentityBaseline(maxTokens int) (string, []string, error)
 		}
 	}
 
+	// Freshest preferences first: when the budget cannot hold every note, the
+	// ones the user touched most recently are likelier to describe how they work
+	// now. Title breaks ties so the output stays deterministic.
+	sort.SliceStable(preferences, func(i, j int) bool {
+		if !preferences[i].UpdatedAt.Equal(preferences[j].UpdatedAt) {
+			return preferences[i].UpdatedAt.After(preferences[j].UpdatedAt)
+		}
+		return preferences[i].Title < preferences[j].Title
+	})
+
 	// Allocate the budget per note rather than truncating the concatenation.
 	// Global truncation is first-come-first-served: with 9 notes totalling
 	// ~17.9k chars against a 400-token (~1.6k char) cap, the first profile note
@@ -63,38 +90,82 @@ func (s *Service) BuildIdentityBaseline(maxTokens int) (string, []string, error)
 	// same bug bites one level down otherwise: allocate the full budget to
 	// bodies, render, then character-cap the result, and the headers push the
 	// total over so the cap falls on the tail note.
-	ordered := append(append([]*Topic{}, profiles...), preferences...)
-	overhead := 0
-	for _, t := range ordered {
-		overhead += len("## ") + len(t.Title) + len("\n") + len("\n\n")
+	//
+	// Fair shares stop working when the headers alone exceed the budget. On a
+	// store with 80 preference notes the titles took 4.5 KB against a 1.6 KB
+	// budget: every body got a zero share, the block was a list of titles, and
+	// it was three times its budget on every prompt. So a note is admitted only
+	// while its header plus a minimum useful body still fits; the rest are
+	// dropped whole and counted in a notice, as the rule catalogue does.
+	budget := maxTokens * 4
+	sectionCost := func(t *Topic) int {
+		return len("## ") + len(t.Title) + len("\n") + len("\n\n") + len(elisionMarker)
 	}
+	minBody := func(t *Topic) int {
+		if len(t.Body) < minIdentityBodyChars {
+			return len(t.Body)
+		}
+		return minIdentityBodyChars
+	}
+
+	overhead := 0
 	if len(profiles) > 0 {
 		overhead += len("# Profile\n\n")
 	}
 	if len(preferences) > 0 {
-		overhead += len("# Preferences\n\n")
+		overhead += len("# Preferences\n\n") + identityOverflowReserve
 	}
-	shares := allocateShares(ordered, maxTokens*4-overhead)
-
-	var sb strings.Builder
-	if len(profiles) > 0 {
-		sb.WriteString("# Profile\n\n")
-		for _, t := range profiles {
-			fmt.Fprintf(&sb, "## %s\n%s\n\n", t.Title, truncateAtBoundary(t.Body, shares[t.ID]))
+	var keptProfiles, keptPreferences []*Topic
+	reserved := overhead
+	admit := func(t *Topic, kept []*Topic, anyKept bool) ([]*Topic, bool) {
+		cost := sectionCost(t) + minBody(t)
+		if reserved+cost > budget && anyKept {
+			return kept, false
 		}
+		reserved += cost
+		overhead += sectionCost(t)
+		return append(kept, t), true
 	}
-	if len(preferences) > 0 {
-		sb.WriteString("# Preferences\n\n")
-		for _, t := range preferences {
-			fmt.Fprintf(&sb, "## %s\n%s\n\n", t.Title, truncateAtBoundary(t.Body, shares[t.ID]))
-		}
-	}
-
-	usedIDs := make([]string, 0, len(profiles)+len(preferences))
+	dropped := 0
 	for _, t := range profiles {
-		usedIDs = append(usedIDs, t.ID)
+		var ok bool
+		if keptProfiles, ok = admit(t, keptProfiles, len(keptProfiles) > 0); !ok {
+			dropped++
+		}
 	}
 	for _, t := range preferences {
+		var ok bool
+		anyKept := len(keptProfiles)+len(keptPreferences) > 0
+		if keptPreferences, ok = admit(t, keptPreferences, anyKept); !ok {
+			dropped++
+		}
+	}
+	if len(keptPreferences) == 0 && len(preferences) > 0 {
+		overhead -= len("# Preferences\n\n")
+	}
+
+	ordered := append(append([]*Topic{}, keptProfiles...), keptPreferences...)
+	shares := allocateShares(ordered, budget-overhead)
+
+	var sb strings.Builder
+	if len(keptProfiles) > 0 {
+		sb.WriteString("# Profile\n\n")
+		for _, t := range keptProfiles {
+			fmt.Fprintf(&sb, "## %s\n%s\n\n", t.Title, truncateAtBoundary(t.Body, shares[t.ID]))
+		}
+	}
+	if len(keptPreferences) > 0 {
+		sb.WriteString("# Preferences\n\n")
+		for _, t := range keptPreferences {
+			fmt.Fprintf(&sb, "## %s\n%s\n\n", t.Title, truncateAtBoundary(t.Body, shares[t.ID]))
+		}
+	}
+	if dropped > 0 {
+		fmt.Fprintf(&sb, identityOverflowNotice+"\n", dropped)
+	}
+
+	usedIDs := make([]string, 0, len(ordered))
+	for _, t := range ordered {
 		usedIDs = append(usedIDs, t.ID)
 	}
 
@@ -176,7 +247,7 @@ func truncateAtBoundary(text string, maxChars int) string {
 			cut = TrimToRuneBoundary(cut)
 		}
 	}
-	return strings.TrimRight(cut, "\n") + "\n[…]"
+	return strings.TrimRight(cut, "\n") + elisionMarker
 }
 
 // notesByScopeAndType returns parsed Topic structs for the given scope and

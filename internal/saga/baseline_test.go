@@ -1,6 +1,7 @@
 package saga
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -297,5 +298,55 @@ func TestBuildIdentityBaseline_outputIsValidUTF8(t *testing.T) {
 		if !utf8.ValidString(out) {
 			t.Fatalf("baseline at budget=%d is not valid UTF-8", budget)
 		}
+	}
+}
+
+// TestBuildIdentityBaseline_manyNotesStayInBudget reproduces the field store
+// (2026-12): 80 preference notes whose titles alone exceeded the budget. The
+// block rendered titles with empty bodies at three times its budget. Now notes
+// are admitted while they still get a useful body, the rest are counted in a
+// notice, and only rendered notes are reported for lembrança logging.
+func TestBuildIdentityBaseline_manyNotesStayInBudget(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "me", Scope: "personal", Type: "profile", Body: "PROFILE-BODY " + strings.Repeat("detail. ", 50),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 80; i++ {
+		name := fmt.Sprintf("preference number %02d with a realistic long title about workflow", i)
+		if _, err := svc.TopicWrite(TopicWriteArgs{
+			Name: name, Scope: "personal", Type: "preference", Mode: "create",
+			Body: fmt.Sprintf("BODY-%02d %s", i, strings.Repeat("rule text. ", 30)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const tokens = 400
+	out, ids, err := svc.BuildIdentityBaseline(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) > tokens*4 {
+		t.Errorf("baseline is %d chars, budget %d", len(out), tokens*4)
+	}
+	if !strings.Contains(out, "PROFILE-BODY") {
+		t.Error("profile body missing")
+	}
+	sections := strings.Count(out, "\n## ") + strings.Count(out[:min(len(out), 3)], "## ")
+	if sections != len(ids) {
+		t.Errorf("rendered %d sections but reported %d ids", sections, len(ids))
+	}
+	if len(ids) >= 81 {
+		t.Fatalf("all %d notes reported; expected some dropped", len(ids))
+	}
+	// Every rendered preference carries body text, not just a title (the
+	// profile is the one remaining id).
+	if got := strings.Count(out, "BODY-"); got != len(ids)-1 {
+		t.Errorf("%d preference bodies for %d rendered preferences", got, len(ids)-1)
+	}
+	if want := fmt.Sprintf("_%d more profile/preference note(s)", 81-len(ids)); !strings.Contains(out, want) {
+		t.Errorf("overflow notice missing %q:\n%s", want, out)
 	}
 }
