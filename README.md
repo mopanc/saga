@@ -188,6 +188,16 @@ From here, any MCP-configured AI gets the tools listed below. On Claude Code:
 - **At session start:** `<saga-meta>` (always, even when the index is empty: tells the agent Saga is wired in, lists the tools, and explains when to call `topic_write`), `<saga-identity>` (profile and preference notes) and `<saga-rules>` (an index of the `policy` notes in force for this directory).
 - **On each prompt:** `<saga-context>`, when notes match the prompt. Nothing otherwise.
 
+## Browse your memory
+
+```bash
+saga serve                        # opens http://127.0.0.1:7531
+```
+
+Pick a project and read its story on a timeline: decisions, incidents, status notes, rules and knowledge, month by month. Open a note to read it, step through time with the arrow keys, and follow the notes it relates to. `/` searches every layer.
+
+It is read-only and local: it listens on 127.0.0.1 only, answers only to that host name, and browsing does not count as the agent using a note.
+
 ## Multi-machine sync
 
 Saga is built to follow you between PCs. The personal layer is a directory you control: make it a git repo backed by your own private remote, and `saga sync` does the rest.
@@ -238,6 +248,7 @@ On conflict, `saga sync` stops with clear instructions: resolve manually, `git r
 | `saga mcp` | Run as MCP stdio server (invoked by AI clients, not directly) |
 | `saga rules` | List the `policy` notes in force for `cwd` (`--budget N` shows exactly what the session hook sends) |
 | `saga gc` | Report, and with a flag reclaim, lembrança history of topics no longer in the index |
+| `saga serve` | Browse your memory in a local web page: a project's timeline, notes and the notes related to them, search (127.0.0.1 only, read-only) |
 | `saga curate` | Read-only review of the store: stale status notes, oversized and duplicate notes, rules that could get `triggers`, notes that repeat CLAUDE.md, unused notes, note files the index skipped, notes other notes point at (`--format json`, `--claude-md`) |
 | `saga vault` | Assemble every layer into one directory for Obsidian |
 | `saga session` | `SessionStart` hook for Claude Code: identity and rules, once per session |

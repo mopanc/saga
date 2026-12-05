@@ -10,6 +10,21 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+## [1.0.0-rc.12] — 2026-12-05
+
+### Added
+- **`saga serve`**: browse your memory in a local web page. Pick a project and
+  read its story month by month (decisions, incidents, status notes, rules,
+  how-tos and knowledge, each in its own colour), with quiet months shown as
+  gaps. Open a note to read it, step through notes in time with the arrow
+  keys, and follow its typed relations and the notes in the same project that
+  share its vocabulary. Search across every layer. Notes the agent read or the
+  hooks showed in the last 30 days are marked.
+
+  Read-only and local: it listens on 127.0.0.1 only, refuses requests for any
+  other host name (DNS rebinding), accepts GET only, and does not log
+  lembranças, so browsing never counts as the agent using a note.
+
 ## [1.0.0-rc.11] — 2026-12-05
 
 From the first `saga curate` clean-up on the 985-note field store.

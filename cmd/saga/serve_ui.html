@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saga</title>
+<style>
+:root {
+  --bg: #f5f3ee; --panel: #fffdf9; --ink: #1f1d1a; --muted: #716c64; --line: #e3ded4; --hover: #efeae0;
+  --dec: #2f6b57; --inc: #a3402e; --sta: #7a7468; --rul: #9a6614; --how: #2e5f8f; --kno: #6a4c93; --idn: #8a5a7a;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141311; --panel: #1c1b18; --ink: #ece8e1; --muted: #9d978c; --line: #2d2b27; --hover: #24221f;
+    --dec: #7cc0a6; --inc: #e48f7d; --sta: #a8a196; --rul: #e2b062; --how: #84b4e0; --kno: #b9a0dc; --idn: #d6a2c4;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141311; --panel: #1c1b18; --ink: #ece8e1; --muted: #9d978c; --line: #2d2b27; --hover: #24221f;
+  --dec: #7cc0a6; --inc: #e48f7d; --sta: #a8a196; --rul: #e2b062; --how: #84b4e0; --kno: #b9a0dc; --idn: #d6a2c4;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); display: flex; flex-direction: column; overflow: hidden; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 14px 20px 10px; }
+.brand { font-weight: 700; font-size: 19px; letter-spacing: .2px; }
+select, input[type=search] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+select { font-weight: 600; }
+input[type=search] { min-width: 240px; flex: 1; max-width: 420px; }
+.count { color: var(--muted); font-size: 13px; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 10px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; user-select: none; }
+.chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.chip.off { opacity: .4; }
+.strip { display: flex; align-items: flex-end; gap: 3px; height: 64px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.strip .m { flex: 1; min-width: 14px; max-width: 64px; display: flex; flex-direction: column-reverse; cursor: pointer; border-radius: 3px 3px 0 0; overflow: hidden; }
+.strip .m span { display: block; }
+.strip .m:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+.stripLabels { display: flex; gap: 3px; padding: 2px 20px 8px; font-size: 11px; color: var(--muted); }
+.stripLabels span { flex: 1; min-width: 14px; max-width: 64px; text-align: center; overflow: hidden; white-space: nowrap; }
+.board { flex: 1; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 14px 20px 20px; scroll-behavior: smooth; }
+.col { flex: 0 0 250px; display: flex; flex-direction: column; min-height: 0; }
+.col.quiet { flex-basis: 90px; opacity: .55; }
+.col h3 { font-size: 13px; margin: 0 0 8px; display: flex; justify-content: space-between; color: var(--muted); font-weight: 600; }
+.col h3 b { color: var(--ink); }
+.col .cards { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+.card:hover, .card.sel { background: var(--hover); }
+.card.sel { outline: 2px solid var(--c); }
+.card .tt { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card .mt { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; }
+.card .heat { color: var(--c); font-weight: 600; }
+.card.dim { opacity: .25; }
+.empty { color: var(--muted); padding: 40px; text-align: center; width: 100%; }
+aside { position: fixed; top: 0; right: 0; height: 100%; width: min(640px, 100%); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 30px rgba(0,0,0,.12); transform: translateX(100%); transition: transform .18s ease; display: flex; flex-direction: column; z-index: 10; }
+aside.open { transform: none; }
+aside .top { padding: 16px 20px 10px; border-bottom: 1px solid var(--line); }
+aside .kind { font-size: 12px; font-weight: 600; color: var(--c); text-transform: uppercase; letter-spacing: .5px; }
+aside h2 { margin: 4px 0 6px; font-size: 19px; line-height: 1.3; }
+aside .when { font-size: 12.5px; color: var(--muted); }
+aside .nav { display: flex; gap: 6px; margin-top: 10px; }
+button { font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+button:hover { background: var(--hover); }
+aside .body { padding: 14px 20px 24px; overflow-y: auto; flex: 1; }
+.md h1, .md h2, .md h3 { font-size: 15px; margin: 18px 0 6px; }
+.md p { margin: 0 0 10px; }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+.md ul { margin: 0 0 10px; padding-left: 20px; }
+.md code { font-family: var(--mono); font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
+.md pre { background: var(--hover); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 12.5px; }
+.md pre code { background: none; padding: 0; }
+.md table { border-collapse: collapse; font-size: 13px; margin: 0 0 10px; }
+.md td, .md th { border: 1px solid var(--line); padding: 3px 7px; }
+.links h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 18px 0 6px; }
+.links a { display: block; padding: 6px 10px; border-radius: 7px; border-left: 3px solid var(--c); background: var(--bg); margin-bottom: 4px; color: var(--ink); text-decoration: none; cursor: pointer; font-size: 13px; }
+.links a:hover { background: var(--hover); }
+.links a small { color: var(--muted); margin-left: 6px; }
+.syn { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+.syn span { font-size: 11.5px; background: var(--hover); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+.results { position: absolute; top: 52px; left: 20px; width: min(560px, calc(100% - 40px)); max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.15); z-index: 5; display: none; }
+.results.show { display: block; }
+.results a { display: block; padding: 8px 12px; border-left: 3px solid var(--c); cursor: pointer; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+.results a:hover { background: var(--hover); }
+.results small { color: var(--muted); display: block; font-size: 11.5px; }
+kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.hint { margin-left: auto; font-size: 12px; color: var(--muted); }
+@media (max-width: 700px) { header, .filters { padding-left: 16px; padding-right: 16px; } .hint { display: none; } .col { flex-basis: 78vw; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">saga</div>
+  <select id="scope" aria-label="Project"></select>
+  <span class="count" id="count"></span>
+  <input type="search" id="q" placeholder="Search your memory…" autocomplete="off">
+  <span class="hint"><kbd>/</kbd> search · <kbd>←</kbd><kbd>→</kbd> previous / next note · <kbd>Esc</kbd> close</span>
+</header>
+<div class="results" id="results"></div>
+<div class="filters" id="filters"></div>
+<div class="strip" id="strip"></div>
+<div class="stripLabels" id="stripLabels"></div>
+<main class="board" id="board"></main>
+<aside id="drawer" aria-live="polite">
+  <div class="top">
+    <div class="kind" id="dKind"></div>
+    <h2 id="dTitle"></h2>
+    <div class="when" id="dWhen"></div>
+    <div class="syn" id="dSyn"></div>
+    <div class="nav"><button id="prev">← Earlier</button><button id="next">Later →</button><button id="close">Close</button></div>
+  </div>
+  <div class="body"><div class="md" id="dBody"></div><div class="links" id="dLinks"></div></div>
+</aside>
+<script>
+const GROUPS = [
+  { key: "dec", label: "Decisions", types: ["decision"] },
+  { key: "inc", label: "Incidents & investigations", types: ["incident", "investigation"] },
+  { key: "sta", label: "Status & handoffs", types: [] },
+  { key: "rul", label: "Rules", types: ["policy", "convention"] },
+  { key: "how", label: "How-to", types: ["runbook", "workflow", "skill"] },
+  { key: "kno", label: "Knowledge", types: ["topic", "fact", "observation", "hypothesis"] },
+  { key: "idn", label: "Identity", types: ["profile", "preference"] },
+];
+const groupOf = n => n.status && !["policy","convention","decision"].includes(n.type) ? "sta"
+  : (GROUPS.find(g => g.types.includes(n.type)) || GROUPS[5]).key;
+const color = k => `var(--${k})`;
+const $ = id => document.getElementById(id);
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const monthKey = ms => { if (!ms) return "none"; const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; };
+const monthName = k => k === "none" ? "No date" : `${MONTHS[+k.slice(5)-1]} ${k.slice(0,4)}`;
+const monthShort = k => k === "none" ? "—" : `${MONTHS[+k.slice(5)-1]} '${k.slice(2,4)}`;
+// Every month between the first and the last, so quiet stretches show as gaps.
+function monthRange(keys) {
+  const dated = keys.filter(k => k !== "none").sort();
+  if (!dated.length) return keys;
+  const out = []; let [y, m] = dated[0].split("-").map(Number);
+  const [ey, em] = dated[dated.length - 1].split("-").map(Number);
+  while (y < ey || (y === ey && m <= em)) { out.push(`${y}-${String(m).padStart(2, "0")}`); if (++m > 12) { m = 1; y++; } }
+  return keys.includes("none") ? [...out, "none"] : out;
+}
+const fmtDate = ms => ms ? new Date(ms).toISOString().slice(0,10) : "no date";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let notes = [], order = [], current = null, off = new Set();
+try { off = new Set(JSON.parse(localStorage.getItem("saga.off") || "[]")); } catch {}
+
+async function api(path) { const r = await fetch(path); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; }
+
+function md(src) {
+  const blocks = [], lines = esc(src).split("\n");
+  let i = 0;
+  const inline = t => t.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; blocks.push(`<pre><code>${buf.join("\n")}</code></pre>`); continue; }
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(l)) { blocks.push("<hr>"); i++; continue; }
+    if (/^#{1,6} /.test(l)) { blocks.push(`<h3>${inline(l.replace(/^#+ /, ""))}</h3>`); i++; continue; }
+    if (/^\s*[-*] /.test(l)) { const items = []; while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(`<li>${inline(lines[i++].replace(/^\s*[-*] /, ""))}</li>`); blocks.push(`<ul>${items.join("")}</ul>`); continue; }
+    if (/^\|/.test(l)) { const rows = []; while (i < lines.length && /^\|/.test(lines[i])) { const r = lines[i++]; if (/^\|[\s:|-]+\|$/.test(r)) continue; rows.push("<tr>" + r.slice(1, -1).split("|").map(c => `<td>${inline(c.trim())}</td>`).join("") + "</tr>"); } blocks.push(`<table>${rows.join("")}</table>`); continue; }
+    if (!l.trim()) { i++; continue; }
+    const para = []; while (i < lines.length && lines[i].trim() && !/^(#{1,6} |```|\s*[-*] |\|)/.test(lines[i])) para.push(lines[i++]);
+    blocks.push(`<p>${inline(para.join("<br>"))}</p>`);
+  }
+  return blocks.join("");
+}
+
+function renderFilters() {
+  $("filters").innerHTML = GROUPS.map(g => {
+    const n = notes.filter(x => groupOf(x) === g.key).length;
+    return n ? `<span class="chip ${off.has(g.key) ? "off" : ""}" data-k="${g.key}"><i style="background:${color(g.key)}"></i>${g.label} ${n}</span>` : "";
+  }).join("");
+  $("filters").querySelectorAll(".chip").forEach(c => c.onclick = () => {
+    off.has(c.dataset.k) ? off.delete(c.dataset.k) : off.add(c.dataset.k);
+    try { localStorage.setItem("saga.off", JSON.stringify([...off])); } catch {}
+    render();
+  });
+}
+
+function render() {
+  renderFilters();
+  const visible = notes.filter(n => !off.has(groupOf(n)));
+  order = visible;
+  const months = {};
+  visible.forEach(n => (months[monthKey(n.created_at)] ||= []).push(n));
+  const keys = monthRange(Object.keys(months));
+  keys.forEach(k => months[k] ||= []);
+  const max = Math.max(1, ...keys.map(k => months[k].length));
+  $("strip").innerHTML = keys.map(k => {
+    const segs = GROUPS.map(g => { const c = months[k].filter(n => groupOf(n) === g.key).length; return c ? `<span style="height:${c / max * 60}px;background:${color(g.key)}"></span>` : ""; }).join("");
+    return `<div class="m" data-m="${k}" title="${monthName(k)}: ${months[k].length} notes">${segs}</div>`;
+  }).join("");
+  $("stripLabels").innerHTML = keys.map(k => `<span>${monthShort(k)}</span>`).join("");
+  $("strip").querySelectorAll(".m").forEach(m => m.onclick = () => document.querySelector(`.col[data-m="${m.dataset.m}"]`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" }));
+  $("board").innerHTML = keys.length ? keys.map(k => `
+    <section class="col ${months[k].length ? "" : "quiet"}" data-m="${k}"><h3><b>${monthName(k)}</b><span>${months[k].length || ""}</span></h3><div class="cards">
+      ${months[k].map(n => `<div class="card ${current === n.id ? "sel" : ""}" data-id="${esc(n.id)}" style="--c:${color(groupOf(n))}">
+        <div class="tt">${esc(n.title)}</div>
+        <div class="mt"><span>${esc(n.type)}</span>${n.uses_30d ? `<span class="heat" title="Read or recalled by the agent in the last 30 days">read ${n.uses_30d}×</span>` : ""}${n.injected_30d ? `<span title="Injected by the hooks in the last 30 days">shown ${n.injected_30d}×</span>` : ""}</div>
+      </div>`).join("")}
+    </div></section>`).join("") : `<div class="empty">Nothing to show with these filters.</div>`;
+  $("board").querySelectorAll(".card").forEach(c => c.onclick = () => openNote(c.dataset.id));
+  $("count").textContent = `${notes.length} notes`;
+  const last = $("board").lastElementChild; if (last && !current) $("board").scrollLeft = $("board").scrollWidth;
+}
+
+async function loadScope(scope) {
+  notes = await api(`/api/timeline?scope=${encodeURIComponent(scope)}`) || [];
+  current = null; render();
+  try { localStorage.setItem("saga.scope", scope); } catch {}
+}
+
+async function openNote(id) {
+  let n;
+  try { n = await api(`/api/note?id=${encodeURIComponent(id)}`); } catch (e) { return; }
+  if (n.scope !== $("scope").value && [...$("scope").options].some(o => o.value === n.scope)) { $("scope").value = n.scope; await loadScope(n.scope); }
+  current = n.id;
+  const g = groupOf({ type: n.type, status: (notes.find(x => x.id === n.id) || {}).status });
+  $("drawer").style.setProperty("--c", color(g));
+  $("dKind").textContent = `${n.type} · ${n.scope}`;
+  $("dTitle").textContent = n.title;
+  $("dWhen").textContent = `Created ${fmtDate(n.created_at)} · updated ${fmtDate(n.updated_at)}`;
+  $("dSyn").innerHTML = (n.synonyms || []).slice(0, 10).map(s => `<span>${esc(s)}</span>`).join("");
+  $("dBody").innerHTML = md(n.body);
+  const link = r => `<a data-id="${esc(r.id)}" style="--c:${color(groupOf({ type: r.type }))}">${esc(r.title)}<small>${esc(r.op ? (r.direction === "in" ? "← " : "→ ") + "@" + r.op : r.type)}</small></a>`;
+  $("dLinks").innerHTML = (n.relations.length ? `<h4>Linked</h4>${n.relations.map(link).join("")}` : "")
+    + (n.related.length ? `<h4>Related in this project</h4>${n.related.map(link).join("")}` : "");
+  $("dLinks").querySelectorAll("a").forEach(a => a.onclick = () => openNote(a.dataset.id));
+  $("drawer").classList.add("open");
+  history.replaceState(null, "", `#note=${encodeURIComponent(n.id)}`);
+  document.querySelectorAll(".card.sel").forEach(c => c.classList.remove("sel"));
+  const card = document.querySelector(`.card[data-id="${CSS.escape(n.id)}"]`);
+  if (card) { card.classList.add("sel"); card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" }); }
+  $("dBody").parentElement.scrollTop = 0;
+}
+
+function step(d) {
+  const i = order.findIndex(n => n.id === current);
+  const next = order[i + d];
+  if (next) openNote(next.id);
+}
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("close").onclick = () => { $("drawer").classList.remove("open"); current = null; history.replaceState(null, "", location.pathname); document.querySelectorAll(".card.sel").forEach(c => c.classList.remove("sel")); };
+
+let qTimer;
+$("q").oninput = () => {
+  clearTimeout(qTimer);
+  const q = $("q").value.trim();
+  if (!q) { $("results").classList.remove("show"); return; }
+  qTimer = setTimeout(async () => {
+    let res = [];
+    try { res = await api(`/api/search?q=${encodeURIComponent(q)}`) || []; } catch {}
+    $("results").innerHTML = res.length ? res.map(r => `<a data-id="${esc(r.id)}" style="--c:${color(groupOf({ type: r.type }))}">${esc(r.title)}<small>${esc(r.type)} · ${esc(r.scope)}</small></a>`).join("") : `<a>No note matches.</a>`;
+    $("results").classList.add("show");
+    $("results").querySelectorAll("a[data-id]").forEach(a => a.onclick = () => { $("results").classList.remove("show"); openNote(a.dataset.id); });
+  }, 180);
+};
+document.addEventListener("click", e => { if (!$("results").contains(e.target) && e.target !== $("q")) $("results").classList.remove("show"); });
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); }
+  else if (e.key === "Escape") { $("results").classList.remove("show"); $("close").click(); $("q").blur(); }
+  else if (document.activeElement !== $("q") && $("drawer").classList.contains("open")) {
+    if (e.key === "ArrowLeft") step(-1); else if (e.key === "ArrowRight") step(1);
+  }
+});
+$("scope").onchange = () => loadScope($("scope").value);
+
+(async () => {
+  const scopes = await api("/api/scopes") || [];
+  $("scope").innerHTML = scopes.map(s => `<option value="${esc(s.scope)}">${esc(s.scope.replace(/^project:/, ""))} (${s.notes})</option>`).join("");
+  let start = scopes.find(s => s.scope.startsWith("project:"))?.scope || scopes[0]?.scope;
+  try { const saved = localStorage.getItem("saga.scope"); if (scopes.some(s => s.scope === saved)) start = saved; } catch {}
+  if (start) { $("scope").value = start; await loadScope(start); }
+  const deep = new URLSearchParams(location.hash.slice(1)).get("note");
+  if (deep) openNote(deep);
+  else $("board").innerHTML = `<div class="empty">The index is empty. Write a note, or run saga reindex.</div>`;
+})();
+</script>
+</body>
+</html>
