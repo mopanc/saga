@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/oklog/ulid/v2"
 )
@@ -749,10 +750,10 @@ func (s *Service) TopicWrite(args TopicWriteArgs) (*TopicWriteResult, error) {
 	if args.Body == "" {
 		return nil, fmt.Errorf("body is required")
 	}
-	if len(args.Body) > MaxTopicBodyChars {
+	if utf8.RuneCountInString(args.Body) > MaxTopicBodyChars {
 		return nil, fmt.Errorf(
 			"body too large: %d chars (cap is %d, ~2000 tokens). Split into multiple narrower topics, or call topic_write with mode=append on an existing topic to add a dated section",
-			len(args.Body), MaxTopicBodyChars,
+			utf8.RuneCountInString(args.Body), MaxTopicBodyChars,
 		)
 	}
 	if !args.AllowSecret {
@@ -882,10 +883,10 @@ func (s *Service) TopicWrite(args TopicWriteArgs) (*TopicWriteResult, error) {
 		return nil, fmt.Errorf("invalid mode %q (want create|append|replace)", mode)
 	}
 
-	if len(topic.Body) > MaxTopicBodyChars {
+	if utf8.RuneCountInString(topic.Body) > MaxTopicBodyChars {
 		return nil, fmt.Errorf(
 			"resulting body too large: %d chars (cap is %d, ~2000 tokens). The existing topic %q has grown beyond the per-topic limit; create a new narrower topic instead of appending further",
-			len(topic.Body), MaxTopicBodyChars, args.Name,
+			utf8.RuneCountInString(topic.Body), MaxTopicBodyChars, args.Name,
 		)
 	}
 
