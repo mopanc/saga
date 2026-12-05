@@ -35,6 +35,11 @@ const (
 	// well below that limit.
 	maxHookOutputBytes = 8 * 1024
 
+	// hookMinRelativeScore drops recalled topics scoring under half the best
+	// one, so a prompt one note answers well does not also pay for two
+	// loosely matching ones.
+	hookMinRelativeScore = 0.5
+
 	// truncationMarker is appended to bodies that exceed maxTopicBodyChars,
 	// signalling the model that the full content is one tool call away.
 	truncationMarker = "\n[truncated — call mcp__saga__topic_read for full body]"
@@ -108,7 +113,7 @@ func runHookInner(promptOnly bool) error {
 		if !recallable {
 			return nil
 		}
-		results, err := svc.Recall(saga.RecallArgs{Query: query, K: hookTopK})
+		results, err := svc.Recall(saga.RecallArgs{Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore})
 		if err != nil {
 			return err
 		}
@@ -156,7 +161,7 @@ func runHookInner(promptOnly bool) error {
 	// Topic-relevance recall (existing F3.b path).
 	var results []saga.TopicSnippet
 	if recallable {
-		results, err = svc.Recall(saga.RecallArgs{Query: query, K: hookTopK})
+		results, err = svc.Recall(saga.RecallArgs{Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore})
 		if err != nil {
 			return err
 		}
@@ -222,15 +227,23 @@ func runSessionInner() error {
 	if err != nil {
 		noteCount = -1
 	}
-	baseline, baselineIDs, err := svc.BuildIdentityBaseline(cfg.BaselineMaxTokens)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "saga session: baseline: %v\n", err)
-		baseline, baselineIDs = "", nil
-	}
+	// Rules first: they are what the user wrote to be followed, so when the
+	// session block cannot hold everything, identity gives way. rc.7 sized the
+	// two budgets independently; on a field store they summed past the output
+	// cap and the last rules were cut on every session start.
 	rules, ruleIDs, err := svc.BuildRuleCatalog(cfg.RuleCatalogMaxTokens)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "saga session: rules: %v\n", err)
 		rules, ruleIDs = "", nil
+	}
+	identityTokens := sessionIdentityBudget(cfg, noteCount, rules)
+	baseline, baselineIDs, err := svc.BuildIdentityBaseline(identityTokens)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "saga session: baseline: %v\n", err)
+		baseline, baselineIDs = "", nil
+	}
+	if identityTokens <= 0 {
+		baseline, baselineIDs = "", nil
 	}
 
 	out := renderLensBlock(cfg, noteCount, baseline, rules, nil)
@@ -238,6 +251,25 @@ func runSessionInner() error {
 	logDelivered(svc, out, baselineIDs, ruleIDs, nil, "")
 	return nil
 }
+
+// sessionIdentityBudget returns the identity budget in tokens that still fits
+// the session block under maxHookOutputBytes once meta and rules are in, capped
+// at the configured budget. Zero or less means no room.
+func sessionIdentityBudget(cfg *saga.Config, noteCount int, rules string) int {
+	var meta bytes.Buffer
+	emitMetaBlock(&meta, cfg, noteCount)
+	used := meta.Len() + len(rules) + sessionScaffoldBytes
+	free := (maxHookOutputBytes - used) / 4
+	if free > cfg.BaselineMaxTokens {
+		return cfg.BaselineMaxTokens
+	}
+	return free
+}
+
+// sessionScaffoldBytes covers the section tags and newlines renderLensBlock
+// adds around identity and rules, plus margin for the identity block's
+// per-note boundary cuts.
+const sessionScaffoldBytes = 256
 
 // logDelivered records lembranças for the sections and topics present in the
 // final, capped output.

@@ -244,3 +244,25 @@ func TestDeliveredTopicIDs_onlyWhatSurvivesTheCap(t *testing.T) {
 		}
 	}
 }
+
+// rc.7 sized identity and rules independently; together they passed the
+// output cap and the session block lost its last rules on every start.
+func TestSessionIdentityBudget_yieldsToRules(t *testing.T) {
+	cfg := &saga.Config{BaselineMaxTokens: 1000}
+	if got := sessionIdentityBudget(cfg, 10, ""); got != 1000 {
+		t.Errorf("no rules: budget = %d, want the configured 1000", got)
+	}
+	rules := strings.Repeat("r", 6400)
+	got := sessionIdentityBudget(cfg, 10, rules)
+	if got >= 1000 || got <= 0 {
+		t.Fatalf("with 6.4 KB of rules: budget = %d, want a reduced positive budget", got)
+	}
+	var meta bytes.Buffer
+	emitMetaBlock(&meta, cfg, 10)
+	if total := meta.Len() + len(rules) + sessionScaffoldBytes + got*4; total > maxHookOutputBytes {
+		t.Errorf("meta+rules+identity = %d bytes, over the %d cap", total, maxHookOutputBytes)
+	}
+	if got := sessionIdentityBudget(cfg, 10, strings.Repeat("r", 9000)); got > 0 {
+		t.Errorf("rules alone over the cap: budget = %d, want none", got)
+	}
+}

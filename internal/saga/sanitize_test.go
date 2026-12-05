@@ -16,6 +16,10 @@ func TestSanitizeFTSQuery(t *testing.T) {
 		{"  spaces   ", `"spaces"`},
 		{"memória", `"memória"`}, // unicode letters preserved
 		{"go2rtc-arch", `"go2rtc" OR "arch"`},
+		// Field prompt: the filler decided the ranking before stopwords.
+		{"ok chat vamos ver mais esta issue critica do backend", `"issue" OR "critica" OR "backend"`},
+		{"Então, também NÃO", ""}, // accent- and case-insensitive
+		{"the login token", `"login" OR "token"`},
 	}
 	for _, tc := range cases {
 		got := sanitizeFTSQuery(tc.in)

@@ -37,6 +37,10 @@ type RecallArgs struct {
 	// an active @supersedes edge are excluded from results. Set to true for
 	// audit/debug or to re-surface historical versions.
 	IncludeSuperseded bool `json:"include_superseded,omitempty"`
+	// MinRelativeScore drops results scoring below this fraction of the top
+	// result (0 keeps everything). The hook sets it: when one topic clearly
+	// answers a prompt, the weak tail is noise the user pays for in tokens.
+	MinRelativeScore float64 `json:"-"`
 }
 
 type TopicSnippet struct {
@@ -60,6 +64,14 @@ type TopicSnippet struct {
 // supersedes which excludes the target). Boost is small enough not to
 // override a clear BM25 winner, large enough to break ties.
 const refinesScoreBoost = 0.1
+
+// projectScoreBoost favours notes from the project layer of the cwd over
+// personal notes and over other projects' notes that happen to share words.
+// BM25 scores on field stores run from ~3 (weak) to ~13 (strong): +1.5 settles
+// a close call in the project's favour without overriding a clear winner.
+// Field data (2026-12): 61% of hook injections were personal notes, and a
+// generic prompt in one project recalled no note from that project.
+const projectScoreBoost = 1.5
 
 func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 	if args.Query == "" {
@@ -134,6 +146,12 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 	}
 	defer rows.Close()
 
+	// The innermost layer is the project the cwd sits in, when there is one.
+	projectScope := ""
+	if last := layers[len(layers)-1]; len(layers) > 1 && strings.HasPrefix(last.Scope, "project:") {
+		projectScope = last.Scope
+	}
+
 	now := time.Now().UnixMilli()
 	var candidates []TopicSnippet
 	for rows.Next() {
@@ -151,6 +169,9 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 		_ = json.Unmarshal([]byte(synJSON), &snip.Synonyms)
 		// bm25: lower=better; flip + add recency boost so higher=better.
 		snip.Score = -bm25 + recencyWeight(lastLembranca, now)
+		if snip.Scope == projectScope {
+			snip.Score += projectScoreBoost
+		}
 		candidates = append(candidates, snip)
 	}
 	if err := rows.Err(); err != nil {
@@ -178,6 +199,16 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 	})
 	if len(candidates) > k {
 		candidates = candidates[:k]
+	}
+	if args.MinRelativeScore > 0 && len(candidates) > 0 && candidates[0].Score > 0 {
+		floor := candidates[0].Score * args.MinRelativeScore
+		kept := candidates[:1]
+		for _, c := range candidates[1:] {
+			if c.Score >= floor {
+				kept = append(kept, c)
+			}
+		}
+		candidates = kept
 	}
 	return candidates, nil
 }

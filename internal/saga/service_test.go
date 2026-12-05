@@ -789,3 +789,54 @@ func TestService_Recall_recencyIgnoresPassiveInjection(t *testing.T) {
 		t.Errorf("model-initiated topic_read should earn the recency boost; top = %q", got)
 	}
 }
+
+// TestService_Recall_projectNotesWinCloseCalls: in field data a generic prompt
+// in one project recalled personal notes and another project's note, and none
+// from the project the user was in.
+func TestService_Recall_projectNotesWinCloseCalls(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	// The personal note matches slightly better on BM25 alone.
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "personal backend", Scope: "personal", Body: "backend issue backend notes", Mode: "create",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "demo backend", Scope: "project:demo", Body: "backend issue in this project and more words", Mode: "create",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.Recall(RecallArgs{Query: "backend issue", K: 2})
+	if err != nil || len(res) != 2 {
+		t.Fatalf("recall: %v (%d)", err, len(res))
+	}
+	if res[0].Scope != "project:demo" {
+		t.Errorf("top = %q (%s); the cwd's project note should win a close call", res[0].Title, res[0].Scope)
+	}
+}
+
+func TestService_Recall_minRelativeScoreDropsWeakTail(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "mqtt broker mtls", Scope: "personal", Body: "mqtt broker mtls certificate mqtt broker mtls", Mode: "create",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "unrelated", Scope: "personal",
+		Body: "a long note about many other things " + strings.Repeat("filler words here ", 40) + "certificate", Mode: "create",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := svc.Recall(RecallArgs{Query: "mqtt broker mtls certificate", K: 3})
+	if err != nil || len(all) != 2 {
+		t.Fatalf("without a floor: %v (%d results)", err, len(all))
+	}
+	cut, err := svc.Recall(RecallArgs{Query: "mqtt broker mtls certificate", K: 3, MinRelativeScore: 0.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cut) != 1 || cut[0].Title != "mqtt broker mtls" {
+		t.Errorf("floor kept %d results; want only the strong match", len(cut))
+	}
+}
