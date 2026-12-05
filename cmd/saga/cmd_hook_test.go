@@ -196,6 +196,13 @@ func TestRecallQuery(t *testing.T) {
 		{"<agent-message from=\"code-reviewer\">report text here</agent-message>", "", false},
 		{"<pasted_content id=\"a\">huge log about mqtt broker</pasted_content>", "", false},
 		{"<pasted_content id=\"a\">log</pasted_content> porque falha o login", "porque falha o login", true},
+		// The real form of a relayed subagent report (field transcripts,
+		// 2026-12): a preamble line, then the tag. rc.8 missed all 94.
+		{"Another Claude session sent a message:\n<agent-message from=\"code-reviewer\">relatorio do login e token</agent-message>", "", false},
+		// The user pasting a tag mid-prompt is still the user's prompt.
+		{"olha este relatorio <agent-message from=\"x\">login token falha</agent-message> o que achas", "olha este relatorio <agent-message from=\"x\">login token falha</agent-message> o que achas", true},
+		// The preamble alone, without a relayed tag, is not a relay.
+		{"Another Claude session sent a message: the login token expires early", "Another Claude session sent a message: the login token expires early", true},
 	}
 	for _, c := range cases {
 		got, ok := recallQuery(c.prompt)

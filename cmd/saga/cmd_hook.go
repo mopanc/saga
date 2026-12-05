@@ -39,7 +39,14 @@ const (
 	// one, so a prompt one note answers well does not also pay for two
 	// loosely matching ones.
 	hookMinRelativeScore = 0.5
+)
 
+// hookExcludedTypes are delivered by `saga session` (profile, preference,
+// policy) and `saga guard` (policy with triggers), so the prompt hook does not
+// spend its budget recalling them again.
+var hookExcludedTypes = []string{"profile", "preference", "policy"}
+
+const (
 	// truncationMarker is appended to bodies that exceed maxTopicBodyChars,
 	// signalling the model that the full content is one tool call away.
 	truncationMarker = "\n[truncated — call mcp__saga__topic_read for full body]"
@@ -113,7 +120,10 @@ func runHookInner(promptOnly bool) error {
 		if !recallable {
 			return nil
 		}
-		results, err := svc.Recall(saga.RecallArgs{Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore})
+		results, err := svc.Recall(saga.RecallArgs{
+			Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore,
+			ExcludeTypes: hookExcludedTypes, EnsureProjectNote: true,
+		})
 		if err != nil {
 			return err
 		}
@@ -161,7 +171,10 @@ func runHookInner(promptOnly bool) error {
 	// Topic-relevance recall (existing F3.b path).
 	var results []saga.TopicSnippet
 	if recallable {
-		results, err = svc.Recall(saga.RecallArgs{Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore})
+		results, err = svc.Recall(saga.RecallArgs{
+			Query: query, K: hookTopK, MinRelativeScore: hookMinRelativeScore,
+			ExcludeTypes: hookExcludedTypes, EnsureProjectNote: true,
+		})
 		if err != nil {
 			return err
 		}
@@ -314,10 +327,8 @@ func deliveredTopicIDs(out []byte, results []saga.TopicSnippet) []string {
 // get no recall at all.
 func recallQuery(prompt string) (string, bool) {
 	p := strings.TrimSpace(prompt)
-	for _, prefix := range machinePromptPrefixes {
-		if strings.HasPrefix(p, prefix) {
-			return "", false
-		}
+	if isMachinePrompt(p) {
+		return "", false
 	}
 	// Pasted material (logs, shell output) matches every note that shares a
 	// word with it; recall on what the user wrote around it.
@@ -335,6 +346,26 @@ const minRecallWords = 3
 
 // machinePromptPrefixes mark prompts Claude Code submits on the user's behalf.
 var machinePromptPrefixes = []string{"<task-notification>", "<agent-message"}
+
+// relayPreamble is the line Claude Code puts before an <agent-message> relayed
+// from another session. Field transcripts (2026-12): all 94 relayed messages
+// in 14 days started with it, none with the tag itself.
+const relayPreamble = "Another Claude session sent a message:"
+
+// isMachinePrompt reports whether p (already trimmed) was submitted by Claude
+// Code rather than typed. Only the start of the prompt counts: the user also
+// pastes text containing these tags, and that is their prompt.
+func isMachinePrompt(p string) bool {
+	if rest, ok := strings.CutPrefix(p, relayPreamble); ok {
+		p = strings.TrimSpace(rest)
+	}
+	for _, prefix := range machinePromptPrefixes {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	return false
+}
 
 var (
 	pastedContentRe  = regexp.MustCompile(`(?s)<pasted_content[^>]*>.*?</pasted_content>`)

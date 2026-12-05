@@ -1,6 +1,7 @@
 package saga
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -838,5 +839,81 @@ func TestService_Recall_minRelativeScoreDropsWeakTail(t *testing.T) {
 	}
 	if len(cut) != 1 || cut[0].Title != "mqtt broker mtls" {
 		t.Errorf("floor kept %d results; want only the strong match", len(cut))
+	}
+}
+
+func TestService_Recall_excludeTypes(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	for _, n := range []struct{ name, typ string }{
+		{"handbook policy", "policy"}, {"handbook preference", "preference"}, {"handbook topic", "topic"},
+	} {
+		if _, err := svc.TopicWrite(TopicWriteArgs{
+			Name: n.name, Scope: "personal", Type: n.typ, Body: "handbook notes", Mode: "create",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := svc.Recall(RecallArgs{Query: "handbook", K: 3, ExcludeTypes: []string{"profile", "preference", "policy"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Type != "topic" {
+		t.Errorf("got %+v, want only the topic", res)
+	}
+}
+
+// TestService_Recall_ensureProjectNote reproduces field prompt 3: personal
+// notes beat the project's on score, not on ties, so the boost alone left the
+// project absent. When a project note matches, one slot is guaranteed.
+func TestService_Recall_ensureProjectNote(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	// Unrelated notes, as in a real store, so the query words carry weight.
+	for i := 0; i < 20; i++ {
+		if _, err := svc.TopicWrite(TopicWriteArgs{
+			Name: fmt.Sprintf("unrelated %d", i), Scope: "personal", Mode: "create",
+			Body: "notes about typography, travel and cooking",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 4; i++ {
+		if _, err := svc.TopicWrite(TopicWriteArgs{
+			Name: fmt.Sprintf("personal backend %d", i), Scope: "personal", Mode: "create",
+			Body: "backend issue backend issue backend issue critica",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "demo sync bug", Scope: "project:demo", Mode: "create",
+		Body: "sync stops pulling documents when the fiscal year closes; " + strings.Repeat("detail words ", 40) + "critica",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	q := RecallArgs{Query: "issue critica backend", K: 3}
+	plain, err := svc.Recall(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasScope(plain, "project:demo") {
+		t.Fatal("fixture too weak: the project note already makes the top 3 without the guarantee")
+	}
+	q.EnsureProjectNote = true
+	q.MinRelativeScore = 0.5
+	got, err := svc.Recall(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[2].Scope != "project:demo" {
+		t.Errorf("want the project note in the last of 3 slots, got %+v", got)
+	}
+
+	// No matching project note: nothing is forced in.
+	none, err := svc.Recall(RecallArgs{Query: "backend", K: 3, EnsureProjectNote: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasScope(none, "project:demo") {
+		t.Error("a project note that does not match the query was forced in")
 	}
 }

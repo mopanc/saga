@@ -281,7 +281,9 @@ Topics longer than the per-snippet cap are truncated with a `[truncated — call
 - **Notes from the project you are in win close calls** (+1.5 on a BM25 scale of roughly 3 to 13), over personal notes and over other projects' notes that share a word.
 - **Recency counts only what the agent chose to read** (`recall`, `topic_read`). Notes the hooks inject are never boosted for having been injected.
 - **Relations apply:** `@supersedes` hides the old note, `@refines` lifts the refinement, `@conflicts_with` is flagged on both sides.
-- **The hook drops weak matches** scoring under half the best one, and skips recall for prompts under three words, background task notifications, subagent reports, and pasted blocks.
+- **The prompt hook recalls topics, not identity or rules.** Profile, preference and policy notes arrive through `saga session` and `saga guard`, so the per-prompt budget goes to everything else. The MCP `recall` tool still returns every type.
+- **The project you are in always gets a seat.** When a note from the cwd's project matches the prompt but none ranks in the top 3, the last slot goes to the best project match.
+- **The hook drops weak matches** scoring under half the best one, and skips recall for prompts under three words, background task notifications, relayed subagent reports, and pasted blocks.
 
 ### Per-write cap: `topic_write` body
 
