@@ -3,6 +3,7 @@ package saga
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -107,6 +108,7 @@ func (s *Service) RulesForAction(actionName, actionArg string) ([]TriggeredRule,
 	defer func() { _ = rows.Close() }()
 
 	var advise, block []TriggeredRule
+	candidates := ActionArgCandidates(actionArg)
 	for rows.Next() {
 		var r TriggeredRule
 		var trigJSON string
@@ -119,8 +121,13 @@ func (s *Service) RulesForAction(actionName, actionArg string) ([]TriggeredRule,
 		}
 		matched := false
 		for _, p := range triggers {
-			if MatchTrigger(p, actionName, actionArg) {
-				matched = true
+			for _, arg := range candidates {
+				if MatchTrigger(p, actionName, arg) {
+					matched = true
+					break
+				}
+			}
+			if matched {
 				break
 			}
 		}
@@ -137,4 +144,86 @@ func (s *Service) RulesForAction(actionName, actionArg string) ([]TriggeredRule,
 		return nil, err
 	}
 	return append(block, advise...), nil
+}
+
+// ActionArgCandidates returns the strings a trigger is matched against for one
+// action argument: the argument with heredoc bodies removed, and each simple
+// command in it split on &&, ||, ;, | and newlines.
+//
+// Matching the raw argument had two field failures (2026-12). A blocking rule
+// on commits stopped a command that only wrote text containing "git commit"
+// into a file through a heredoc. And "Bash(git commit*)" missed
+// "cd repo && git commit", since a glob without a leading * is anchored to the
+// start of the whole command line.
+func ActionArgCandidates(arg string) []string {
+	stripped := stripHeredocBodies(arg)
+	out := []string{stripped}
+	seen := map[string]bool{stripped: true}
+	for _, seg := range splitShellCommands(stripped) {
+		if seg = strings.TrimSpace(seg); seg != "" && !seen[seg] {
+			seen[seg] = true
+			out = append(out, seg)
+		}
+	}
+	return out
+}
+
+// stripHeredocBodies removes the lines between a heredoc operator (<<TAG,
+// <<-TAG, <<'TAG', <<"TAG") and its closing TAG line. The operator line stays,
+// so the command that receives the text is still matched.
+func stripHeredocBodies(cmd string) string {
+	lines := strings.Split(cmd, "\n")
+	var out []string
+	var end string
+	for _, l := range lines {
+		if end != "" {
+			if strings.TrimSpace(l) == end {
+				end = ""
+				out = append(out, l)
+			}
+			continue
+		}
+		out = append(out, l)
+		if m := heredocRe.FindStringSubmatch(l); m != nil {
+			end = m[1]
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var heredocRe = regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+
+// splitShellCommands splits a command line on &&, ||, ;, | and newlines,
+// outside single and double quotes.
+func splitShellCommands(cmd string) []string {
+	var parts []string
+	var cur strings.Builder
+	var quote rune
+	runes := []rune(cmd)
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		if quote != 0 {
+			cur.WriteRune(r)
+			if r == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch r {
+		case '\'', '"':
+			quote = r
+			cur.WriteRune(r)
+		case ';', '\n', '|', '&':
+			// "&&" and "||" are two runes; a single "&" (background) also ends
+			// a command. Either way, close the current segment.
+			parts = append(parts, cur.String())
+			cur.Reset()
+			if i+1 < len(runes) && (runes[i+1] == '&' || runes[i+1] == '|') && runes[i+1] == r {
+				i++
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	return append(parts, cur.String())
 }
