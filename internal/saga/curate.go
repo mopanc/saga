@@ -36,6 +36,7 @@ type CurateReport struct {
 	TopInjected   []CurateNote      `json:"top_injected_30d"`
 	Layers        []CurateLayer     `json:"layers"`
 	Integrity     CurateIntegrity   `json:"integrity"`
+	Unindexed     []CurateUnindexed `json:"unindexed"`
 	ClaudeMDUsed  string            `json:"claude_md,omitempty"`
 	AlwaysOnBytes map[string]int    `json:"always_on_bytes"`
 	Notes         map[string]string `json:"notes,omitempty"`
@@ -61,6 +62,16 @@ type CurateNote struct {
 	Injected30d   int     `json:"injected_30d,omitempty"`
 	ModelUses30d  int     `json:"model_uses_30d,omitempty"`
 	ClaudeOverlap float64 `json:"claude_md_overlap,omitempty"`
+	// TargetOf lists relations other notes hold to this one ("@supersedes
+	// from <title>"). Archiving such a note leaves the source's relation
+	// dangling, which saga lint reports.
+	TargetOf []string `json:"target_of,omitempty"`
+}
+
+// CurateUnindexed is a note file in a layer that the index does not hold.
+type CurateUnindexed struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // CurateRule is a policy without triggers whose text names an action, with
@@ -88,6 +99,7 @@ type CurateIntegrity struct {
 
 const (
 	staleStateDays      = 30
+	liveStateDays       = 7
 	neverUsedDays       = 60
 	duplicateJaccard    = 0.8
 	claudeMDOverlapFlag = 0.6
@@ -98,24 +110,31 @@ var (
 	// stateTitleRe marks notes that record where work stood at a moment:
 	// handoffs, "where we left off", status snapshots. They are true when
 	// written and mislead later, yet keep matching the project's words.
-	stateTitleRe = regexp.MustCompile(`(?i)\b(handoff|hand-off|estado|retomar|onde param|onde parámos|status|wip|where we left|resume|work state|next steps)\b`)
+	//
+	// "estado" and "status" alone are not enough: field titles used them in a
+	// technical sense ("byte de estado", "estado por socket", "mapa de
+	// estados"). They count when they open the title or are followed by a
+	// date or "a"/"em"/"real".
+	stateTitleRe = regexp.MustCompile(`(?i)(\b(handoff|hand-off|retomar|onde param\w*|onde parámos|where we left|wip|work state|next steps|ponto de situa\w*)\b|^(estado|status)\b|\b(estado|status) (a|em|real|as of|on) |\b(estado|status) \(?20\d\d|[-_ ](estado|status)$)`)
 	dateRe       = regexp.MustCompile(`\b20\d\d-\d\d-\d\d\b`)
 
 	// actionTriggers maps wording in a rule's title or synonyms to the guard
 	// triggers that would deliver it when the action happens. Bodies are not
 	// searched: they mention actions in passing ("fixed in PR 96"). These are
 	// suggestions for a human to confirm, not rules applied automatically.
+	// Every pattern opens with * so a chained command ("cd x && git commit")
+	// matches too.
 	actionTriggers = []struct {
 		re       *regexp.Regexp
 		triggers []string
 	}{
-		{regexp.MustCompile(`(?i)\bcommits?\b`), []string{"Bash(git commit*)"}},
-		{regexp.MustCompile(`(?i)\bpush\b`), []string{"Bash(git push*)"}},
-		{regexp.MustCompile(`(?i)\b(pull requests?|PRs|gh pr)\b`), []string{"Bash(gh pr create*)"}},
-		{regexp.MustCompile(`(?i)\bmerge\b`), []string{"Bash(gh pr merge*)", "Bash(git merge*)"}},
-		{regexp.MustCompile(`(?i)\b(npm|pnpm|yarn) publish\b`), []string{"Bash(npm publish*)"}},
-		{regexp.MustCompile(`(?i)\brm -rf\b`), []string{"Bash(rm -rf*)"}},
-		{regexp.MustCompile(`(?i)\b(git tag|release tags?)\b`), []string{"Bash(git tag*)"}},
+		{regexp.MustCompile(`(?i)\bcommits?\b`), []string{"Bash(*git commit*)"}},
+		{regexp.MustCompile(`(?i)\bpush\b`), []string{"Bash(*git push*)"}},
+		{regexp.MustCompile(`(?i)\b(pull requests?|PRs|gh pr)\b`), []string{"Bash(*gh pr create*)"}},
+		{regexp.MustCompile(`(?i)\bmerge\b`), []string{"Bash(*gh pr merge*)", "Bash(*git merge*)"}},
+		{regexp.MustCompile(`(?i)\b(npm|pnpm|yarn) publish\b`), []string{"Bash(*npm publish*)"}},
+		{regexp.MustCompile(`(?i)\brm -rf\b`), []string{"Bash(*rm -rf*)"}},
+		{regexp.MustCompile(`(?i)\b(git tag|release tags?)\b`), []string{"Bash(*git tag*)"}},
 		{regexp.MustCompile(`(?i)\bdeploy\b`), []string{"Bash(*deploy*)"}},
 	}
 )
@@ -208,7 +227,9 @@ func (s *Service) CurateReport(opts CurateOptions) (*CurateReport, error) {
 		}
 
 		// Stale state: a dated status note, or any status note untouched for a month.
-		if stateTitleRe.MatchString(r.title) && (dateRe.MatchString(r.title) || n.UpdatedDays >= staleStateDays) {
+		// A dated status note still being updated is live; leave it alone.
+		if stateTitleRe.MatchString(r.title) &&
+			(n.UpdatedDays >= staleStateDays || (dateRe.MatchString(r.title) && n.UpdatedDays >= liveStateDays)) {
 			rep.StaleState = append(rep.StaleState, n)
 		}
 		if utf8.RuneCountInString(body) > MaxTopicBodyChars {
@@ -254,6 +275,22 @@ func (s *Service) CurateReport(opts CurateOptions) (*CurateReport, error) {
 		}
 	}
 
+	targets, err := s.relationTargets()
+	if err != nil {
+		return nil, err
+	}
+	for i := range notes {
+		notes[i].TargetOf = targets[notes[i].ID]
+	}
+	withTargets := func(l []CurateNote) {
+		for i := range l {
+			l[i].TargetOf = targets[l[i].ID]
+		}
+	}
+	withTargets(rep.StaleState)
+	withTargets(rep.NeverUsed)
+	withTargets(rep.InClaudeMD)
+
 	// Duplicates: identical titles first, then near-identical ones.
 	seen := map[string]bool{}
 	for _, group := range byTitle {
@@ -280,6 +317,9 @@ func (s *Service) CurateReport(opts CurateOptions) (*CurateReport, error) {
 		}
 	}
 	sort.Slice(rep.Duplicates, func(i, j int) bool { return rep.Duplicates[i][0].Title < rep.Duplicates[j][0].Title })
+	for _, g := range rep.Duplicates {
+		withTargets(g)
+	}
 
 	// Top injected over the last 30 days.
 	ranked := append([]CurateNote(nil), notes...)
@@ -292,6 +332,9 @@ func (s *Service) CurateReport(opts CurateOptions) (*CurateReport, error) {
 	}
 
 	rep.Layers = curateLayers(layerRoots, layerCount)
+	if rep.Unindexed, err = s.curateUnindexed(all); err != nil {
+		return nil, err
+	}
 
 	orphans, err := s.db.OrphanedLembrancas()
 	if err == nil {
@@ -442,4 +485,98 @@ func firstChars(s string, n int) string {
 		return s
 	}
 	return TrimToRuneBoundary(s[:n])
+}
+
+// relationTargets maps a topic id to the relations other notes hold to it.
+func (s *Service) relationTargets() (map[string][]string, error) {
+	rows, err := s.db.Query(`
+		SELECT r.target_id, r.op, COALESCE(t.title, r.source_id)
+		FROM topic_relation r LEFT JOIN topic_index t ON t.id = r.source_id
+		ORDER BY r.target_id, r.op`)
+	if err != nil {
+		return nil, fmt.Errorf("query relations: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var target, op, source string
+		if err := rows.Scan(&target, &op, &source); err != nil {
+			return nil, err
+		}
+		out[target] = append(out[target], "@"+op+" from "+source)
+	}
+	return out, rows.Err()
+}
+
+// curateUnindexed walks every known layer's notes directory and reports note
+// files the index does not hold, with the likely reason. Field store
+// (2026-12): three notes shared a (scope, title) with another file; the index
+// keeps one, and when that one was archived the other surfaced unannounced.
+func (s *Service) curateUnindexed(all []curateRow) ([]CurateUnindexed, error) {
+	indexed := map[string]bool{}
+	byScopeTitle := map[string]string{}
+	for _, r := range all {
+		indexed[canonicalPath(r.path)] = true
+		byScopeTitle[r.scope+"\x00"+r.title] = r.path
+	}
+	dirs, err := s.db.KnownProjectDirs()
+	if err != nil {
+		return nil, err
+	}
+	var layers []Layer
+	seen := map[string]bool{}
+	add := func(found []Layer) {
+		for _, l := range found {
+			if !seen[l.NotesDir] {
+				seen[l.NotesDir] = true
+				layers = append(layers, l)
+			}
+		}
+	}
+	if found, err := s.resolver.Resolve(s.cwd); err == nil {
+		add(found)
+	}
+	for _, d := range dirs {
+		if found, err := s.resolver.Resolve(d); err == nil {
+			add(found)
+		}
+	}
+
+	var out []CurateUnindexed
+	for _, l := range layers {
+		_ = filepath.WalkDir(l.NotesDir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") || strings.EqualFold(d.Name(), "README.md") {
+				return nil
+			}
+			if indexed[canonicalPath(path)] {
+				return nil
+			}
+			content, err := os.ReadFile(path) // #nosec G304 -- path is inside a layer's notes directory
+			if err != nil {
+				out = append(out, CurateUnindexed{Path: path, Reason: "unreadable: " + err.Error()})
+				return nil
+			}
+			t, err := ParseTopic(content)
+			switch {
+			case err != nil:
+				out = append(out, CurateUnindexed{Path: path, Reason: "invalid frontmatter: " + err.Error()})
+			case byScopeTitle[l.Scope+"\x00"+t.Title] != "":
+				out = append(out, CurateUnindexed{Path: path, Reason: "same title as " + byScopeTitle[l.Scope+"\x00"+t.Title] + " (the index keeps one per scope and title)"})
+			default:
+				out = append(out, CurateUnindexed{Path: path, Reason: "not indexed yet: run saga reindex --all"})
+			}
+			return nil
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+// canonicalPath resolves symlinks when it can, so a note reached through a
+// linked layer compares equal to its real path.
+func canonicalPath(p string) string {
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	return p
 }
