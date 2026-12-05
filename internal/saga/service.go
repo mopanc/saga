@@ -610,7 +610,7 @@ type TopicWriteArgs struct {
 	Name       string           `json:"name"`
 	Scope      string           `json:"scope,omitempty"`
 	Title      string           `json:"title,omitempty"`
-	Synonyms   []string         `json:"synonyms,omitempty"`
+	Synonyms   StringList       `json:"synonyms,omitempty"`
 	Body       string           `json:"body"`
 	Mode       string           `json:"mode,omitempty"` // create|append|replace
 	References []TopicReference `json:"references,omitempty"`
