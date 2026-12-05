@@ -10,6 +10,40 @@ goreleaser-generated commit-level changelog and signed checksums.
 
 ## [Unreleased]
 
+Fixes from a field report on a 985-note store, where the hook spent ~2k tokens
+per prompt and delivered no topic content.
+
+### Changed
+- **Identity and rules now arrive once per session.** New `saga session`
+  (SessionStart hook, also fired after `/clear` and compaction) carries
+  saga-meta, identity and the rule catalogue. `saga hook --prompt-only` carries
+  only the topics recalled for the prompt, with 1500-char bodies. Run
+  `saga setup-claude --apply` to switch; `saga doctor` flags the old wiring.
+  Without `--prompt-only`, `saga hook` behaves as before.
+- Identity budget 400 -> 1000 tokens and rule catalogue 700 -> 1200 tokens,
+  sized for once-per-session delivery.
+
+### Fixed
+- **Recall boosted what it had just injected.** The recency boost counted the
+  hook's and the baseline's own lembranças, logged on every prompt, so an
+  injected topic won the next prompt's ties and kept itself on top (one note in
+  51% of prompts; an always-on policy as the most injected note on another
+  store). Only `recall` and `topic_read` earn the boost now.
+- **The identity block ignored its budget on large stores.** With 80
+  preference notes the titles alone exceeded it: bodies got zero, and the block
+  was a title list at three times its budget. Notes are admitted while they
+  still get a useful body, freshest preferences first, and the rest are counted.
+- **The rule catalogue fitted 7 of 39 rules**, because each entry listed every
+  synonym. Entries list at most 4 trigger phrases.
+- **Lembranças recorded what the output cap had cut** as injected. Only
+  sections and topics present in the final output are logged.
+- **Recall ran on prompts the user did not type** (task notifications, subagent
+  reports), on prompts under three words, and on pasted blocks: 22% of prompts
+  on the field store. These get no recall.
+- **`topic_write` rejected `synonyms` sent as a string**, losing the note: 43 of
+  96 write failures in a month. A comma- or newline-separated string, or a JSON
+  array encoded as a string, is accepted.
+
 ## [1.0.0-rc.6] — 2026-08-15
 
 Six defects found running rc.5 against a 414-note store, all reproduced before
