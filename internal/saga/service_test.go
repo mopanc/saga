@@ -917,3 +917,56 @@ func TestService_Recall_ensureProjectNote(t *testing.T) {
 		t.Error("a project note that does not match the query was forced in")
 	}
 }
+
+// TestService_Recall_minTermCoverage reproduces the field prompt "faz o
+// handbook de resposta para a sessão do outro pc corrigir isso": three notes
+// came back on the word "handbook" alone. Every match was weak, so the
+// relative floor kept them all.
+func TestService_Recall_minTermCoverage(t *testing.T) {
+	svc, _ := setupServiceTest(t)
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "estado do projeto", Scope: "personal", Mode: "create",
+		Body: "Guardar o handbook de onboarding na pasta docs.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TopicWrite(TopicWriteArgs{
+		Name: "handbook de resposta", Scope: "personal", Mode: "create",
+		Body: "Como escrever o handbook de resposta para a sessão no outro PC.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	q := "faz o handbook de resposta para a sessão do outro pc corrigir isso"
+
+	all, err := svc.Recall(RecallArgs{Query: q, K: 3})
+	if err != nil || len(all) != 2 {
+		t.Fatalf("without coverage: %v (%d results)", err, len(all))
+	}
+	got, err := svc.Recall(RecallArgs{Query: q, K: 3, MinTermCoverage: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Title != "handbook de resposta" {
+		t.Errorf("got %+v, want only the note sharing several words", got)
+	}
+
+	// Accents fold: "sessao" in the query matches "sessão" in the note.
+	folded, err := svc.Recall(RecallArgs{Query: "handbook sessao", K: 3, MinTermCoverage: 2})
+	if err != nil || len(folded) != 1 {
+		t.Errorf("accent folding: %v (%d results), want 1", err, len(folded))
+	}
+
+	// A one-word query needs only that word.
+	one, err := svc.Recall(RecallArgs{Query: "handbook", K: 3, MinTermCoverage: 2})
+	if err != nil || len(one) != 2 {
+		t.Errorf("one-word query: %v (%d results), want 2", err, len(one))
+	}
+}
+
+func TestQueryTerms(t *testing.T) {
+	got := queryTerms("Ok chat, vamos ver a Sessão do backend AND backend")
+	want := []string{"sessao", "backend"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("queryTerms = %v, want %v", got, want)
+	}
+}

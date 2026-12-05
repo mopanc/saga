@@ -53,6 +53,12 @@ type RecallArgs struct {
 	// project's notes, so on a vague prompt they won on score, not on ties,
 	// and the project the user stood in was absent from the results.
 	EnsureProjectNote bool `json:"-"`
+	// MinTermCoverage drops notes that contain fewer than this many distinct
+	// query terms (capped at the number of terms the query has). When every
+	// match is weak, the relative floor keeps all of them; this is the absolute
+	// test. Field data (2026-12): "faz o handbook de resposta para a sessão do
+	// outro pc" drew three notes that matched on "handbook" alone.
+	MinTermCoverage int `json:"-"`
 }
 
 type TopicSnippet struct {
@@ -194,6 +200,21 @@ func (s *Service) Recall(args RecallArgs) ([]TopicSnippet, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+
+	if args.MinTermCoverage > 0 && len(candidates) > 0 {
+		terms := queryTerms(args.Query)
+		need := args.MinTermCoverage
+		if need > len(terms) {
+			need = len(terms)
+		}
+		kept := candidates[:0]
+		for _, c := range candidates {
+			if termCoverage(terms, c.FilePath) >= need {
+				kept = append(kept, c)
+			}
+		}
+		candidates = kept
 	}
 
 	// Apply relation-aware semantics:
