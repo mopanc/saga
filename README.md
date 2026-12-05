@@ -78,7 +78,7 @@ Every step is in code: the hooks live in `cmd/saga/cmd_hook.go`, recall and rank
 
 Pick whichever fits.
 
-### Option A: `go install` (any OS, needs Go ≥ 1.25)
+### Option A: `go install` (any OS, needs Go ≥ 1.26)
 
 ```bash
 go install github.com/mopanc/saga/cmd/saga@latest
@@ -385,7 +385,7 @@ Invalid YAML frontmatter in some `.md` files. Run `saga reindex` to see exact pa
 
 | Layer | Choice |
 |---|---|
-| Language | Go 1.25+ |
+| Language | Go 1.26+ |
 | MCP transport | JSON-RPC 2.0 stdio (in-tree, ~200 LOC, no third-party MCP SDK) |
 | Index | SQLite via [`modernc.org/sqlite`](https://modernc.org/sqlite) (pure Go, no CGO, cross-compiles trivially) |
 | Search | FTS5 + BM25 + custom recency boost; `sanitizeFTSQuery` against keyword injection |

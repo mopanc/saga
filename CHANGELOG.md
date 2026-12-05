@@ -25,6 +25,16 @@ goreleaser-generated commit-level changelog and signed checksums.
   other host name (DNS rebinding), accepts GET only, and does not log
   lembranças, so browsing never counts as the agent using a note.
 
+### Security
+- **Built with Go 1.26.11.** Go 1.25 is out of security support, and
+  `govulncheck` reports nine standard-library vulnerabilities in it (net/http,
+  net/textproto, crypto/tls, crypto/x509; GO-2026-6603 to GO-2026-6859) that
+  are fixed only in 1.26. They became reachable once `saga serve` brought in
+  net/http, and the release binaries are built with the standard library, so
+  every user should move to this release. `go install` now needs Go 1.26 (the
+  Go toolchain downloads it automatically). `govulncheck` is back on its
+  current release.
+
 ## [1.0.0-rc.11] — 2026-12-05
 
 From the first `saga curate` clean-up on the 985-note field store.

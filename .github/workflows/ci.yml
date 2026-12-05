@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.x"
           cache: true
       - name: Show Go version (debug)
         run: go version
@@ -35,12 +35,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.x"
           cache: true
       - name: Install govulncheck
-        # Pinned: govulncheck v1.8.0+ requires Go 1.26 and CI runs 1.25.x.
-        # The vulnerability database is fetched at scan time, so it stays current.
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - name: Run govulncheck
         run: govulncheck ./...
 
@@ -57,7 +55,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.x"
           cache: true
       - name: Test
         run: go test ./... -race -count=1 -timeout 5m
@@ -72,7 +70,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.x"
           cache: true
       - uses: goreleaser/goreleaser-action@v7
         with:
