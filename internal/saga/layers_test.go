@@ -89,7 +89,11 @@ notes_dir: topics/
 	if layers[1].Scope != "project:demo" {
 		t.Errorf("project scope = %q", layers[1].Scope)
 	}
-	if layers[1].NotesDir != filepath.Join(sagaDir, "topics/") {
+	realSaga, err := filepath.EvalSymlinks(sagaDir) // layers resolve to real paths (macOS: /var -> /private/var)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layers[1].NotesDir != filepath.Join(realSaga, "topics/") {
 		t.Errorf("notes dir = %q", layers[1].NotesDir)
 	}
 }
@@ -127,5 +131,38 @@ func TestLoadLayer_missingScope(t *testing.T) {
 	}
 	if _, err := loadLayer(dir); err == nil {
 		t.Fatal("expected error for missing scope")
+	}
+}
+
+// TestResolve_symlinkedLayerUsesRealPath: a parent folder whose .saga is a
+// symlink to the repo's layer must resolve to the repo's real path, so notes
+// are not indexed twice under two paths.
+func TestResolve_symlinkedLayerUsesRealPath(t *testing.T) {
+	cfg, _ := withTempHome(t)
+	base := t.TempDir()
+	repo := filepath.Join(base, "project", "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".saga", "topics"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".saga", "meta.yml"), []byte("scope: project:demo\nnotes_dir: topics/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(base, "project")
+	if err := os.Symlink(filepath.Join(repo, ".saga"), filepath.Join(parent, ".saga")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	r := NewResolver(cfg)
+	viaLink, err := r.Resolve(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct, err := r.Resolve(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := viaLink[len(viaLink)-1], direct[len(direct)-1]
+	if a.NotesDir != b.NotesDir || a.RootPath != b.RootPath {
+		t.Errorf("same layer resolved to two paths:\n via link: %s\n direct:   %s", a.NotesDir, b.NotesDir)
 	}
 }
